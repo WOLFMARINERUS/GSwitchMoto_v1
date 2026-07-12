@@ -7,9 +7,13 @@ import android.content.res.Configuration
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.util.Log
+import android.view.View
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -30,6 +34,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvStatus: TextView
     private lateinit var switchTheme: SwitchMaterial
 
+    // Элементы заглушки
+    private lateinit var overlayContainer: FrameLayout
+    private lateinit var overlayTitle: TextView
+    private lateinit var overlaySubtitle: TextView
+
     private var shizukuAvailable = false
     private val SHIZUKU_REQUEST_CODE = 123
     private val PERMISSION_REQUEST_CODE = 100
@@ -37,6 +46,8 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var wifiManager: WifiManager
     private var newProcessMethod: Method? = null
+
+    private val handler = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,6 +57,11 @@ class MainActivity : AppCompatActivity() {
         btnStop = findViewById(R.id.btn_stop)
         tvStatus = findViewById(R.id.tv_status)
         switchTheme = findViewById(R.id.switch_theme)
+
+        // Инициализация элементов заглушки
+        overlayContainer = findViewById(R.id.overlay_container)
+        overlayTitle = findViewById(R.id.overlay_title)
+        overlaySubtitle = findViewById(R.id.overlay_subtitle)
 
         wifiManager = applicationContext.getSystemService(WifiManager::class.java)
 
@@ -60,8 +76,8 @@ class MainActivity : AppCompatActivity() {
 
         btnStart.setOnClickListener {
             if (shizukuAvailable) {
+                showOverlay("Включение режима", "Выключаем Wi-Fi, включаем GPS и точку доступа...")
                 enableMode()
-                Toast.makeText(this, "✅ Режим активирован", Toast.LENGTH_SHORT).show()
             } else {
                 Toast.makeText(this, "❌ Shizuku не доступен", Toast.LENGTH_SHORT).show()
             }
@@ -69,8 +85,8 @@ class MainActivity : AppCompatActivity() {
 
         btnStop.setOnClickListener {
             if (shizukuAvailable) {
+                showOverlay("Выключение режима", "Включаем Wi-Fi, выключаем GPS и точку доступа...")
                 disableMode()
-                Toast.makeText(this, "✅ Режим деактивирован", Toast.LENGTH_SHORT).show()
             } else {
                 Toast.makeText(this, "❌ Shizuku не доступен", Toast.LENGTH_SHORT).show()
             }
@@ -85,6 +101,19 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "☀️ Светлая тема", Toast.LENGTH_SHORT).show()
             }
         }
+    }
+
+    // ==================== Управление заглушкой ====================
+
+    private fun showOverlay(title: String, subtitle: String) {
+        overlayTitle.text = title
+        overlaySubtitle.text = subtitle
+        overlayContainer.visibility = View.VISIBLE
+        overlayContainer.bringToFront()
+    }
+
+    private fun hideOverlay() {
+        overlayContainer.visibility = View.GONE
     }
 
     // ==================== Shizuku ====================
@@ -165,7 +194,6 @@ class MainActivity : AppCompatActivity() {
         } else {
             tvStatus.text = "Accessibility: ❌ Не активен"
             Log.d("GSwitchMoto", "❌ Accessibility Service не активен")
-            Toast.makeText(this, "Включите Accessibility Service в настройках", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -347,72 +375,104 @@ class MainActivity : AppCompatActivity() {
     // ==================== Основные режимы ====================
 
     private fun enableMode() {
-        try {
-            var success = true
+        // Выполняем в фоновом потоке
+        Thread {
+            try {
+                var success = true
+                var statusMessage = ""
 
-            // 1. Выключаем Wi-Fi
-            if (!runShellCommand("svc wifi disable")) {
-                success = false
-                Log.e("GSwitchMoto", "❌ Не удалось выключить Wi-Fi")
-            }
+                // 1. Выключаем Wi-Fi
+                val wifiDisabled = runShellCommand("svc wifi disable")
+                if (!wifiDisabled) {
+                    success = false
+                    statusMessage += "❌ Wi-Fi, "
+                    Log.e("GSwitchMoto", "❌ Не удалось выключить Wi-Fi")
+                }
 
-            // 2. Включаем GPS
-            if (!runShellCommand("settings put secure location_mode 3")) {
-                success = false
-                Log.e("GSwitchMoto", "❌ Не удалось включить GPS")
-            }
+                // 2. Включаем GPS
+                val gpsEnabled = runShellCommand("settings put secure location_mode 3")
+                if (!gpsEnabled) {
+                    success = false
+                    statusMessage += "❌ GPS, "
+                    Log.e("GSwitchMoto", "❌ Не удалось включить GPS")
+                }
 
-            // 3. Включаем точку доступа
-            if (!toggleHotspot(true)) {
-                success = false
-                Log.e("GSwitchMoto", "❌ Не удалось включить точку доступа")
-            }
+                // 3. Включаем точку доступа
+                val hotspotEnabled = toggleHotspot(true)
+                if (!hotspotEnabled) {
+                    success = false
+                    statusMessage += "❌ Точка доступа"
+                    Log.e("GSwitchMoto", "❌ Не удалось включить точку доступа")
+                }
 
-            if (success) {
-                tvStatus.text = "Статус: ✅ Активен"
-                Toast.makeText(this, "✅ Режим включен", Toast.LENGTH_SHORT).show()
-            } else {
-                tvStatus.text = "Статус: ⚠️ Частично"
-                Toast.makeText(this, "⚠️ Частично", Toast.LENGTH_SHORT).show()
+                // Обновляем UI в основном потоке
+                handler.post {
+                    hideOverlay()
+                    if (success) {
+                        tvStatus.text = "Статус: ✅ Активен"
+                        Toast.makeText(this, "✅ Режим включен", Toast.LENGTH_SHORT).show()
+                    } else {
+                        tvStatus.text = "Статус: ⚠️ Частично"
+                        Toast.makeText(this, "⚠️ $statusMessage", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("GSwitchMoto", "Ошибка включения", e)
+                handler.post {
+                    hideOverlay()
+                    Toast.makeText(this, "Ошибка: ${e.message}", Toast.LENGTH_LONG).show()
+                }
             }
-        } catch (e: Exception) {
-            Log.e("GSwitchMoto", "Ошибка включения", e)
-            Toast.makeText(this, "Ошибка: ${e.message}", Toast.LENGTH_LONG).show()
-        }
+        }.start()
     }
 
     private fun disableMode() {
-        try {
-            var success = true
+        Thread {
+            try {
+                var success = true
+                var statusMessage = ""
 
-            // 1. Включаем Wi-Fi
-            if (!runShellCommand("svc wifi enable")) {
-                success = false
-                Log.e("GSwitchMoto", "❌ Не удалось включить Wi-Fi")
-            }
+                // 1. Включаем Wi-Fi
+                val wifiEnabled = runShellCommand("svc wifi enable")
+                if (!wifiEnabled) {
+                    success = false
+                    statusMessage += "❌ Wi-Fi, "
+                    Log.e("GSwitchMoto", "❌ Не удалось включить Wi-Fi")
+                }
 
-            // 2. Выключаем GPS
-            if (!runShellCommand("settings put secure location_mode 0")) {
-                success = false
-                Log.e("GSwitchMoto", "❌ Не удалось выключить GPS")
-            }
+                // 2. Выключаем GPS
+                val gpsDisabled = runShellCommand("settings put secure location_mode 0")
+                if (!gpsDisabled) {
+                    success = false
+                    statusMessage += "❌ GPS, "
+                    Log.e("GSwitchMoto", "❌ Не удалось выключить GPS")
+                }
 
-            // 3. Выключаем точку доступа
-            if (!toggleHotspot(false)) {
-                success = false
-                Log.e("GSwitchMoto", "❌ Не удалось выключить точку доступа")
-            }
+                // 3. Выключаем точку доступа
+                val hotspotDisabled = toggleHotspot(false)
+                if (!hotspotDisabled) {
+                    success = false
+                    statusMessage += "❌ Точка доступа"
+                    Log.e("GSwitchMoto", "❌ Не удалось выключить точку доступа")
+                }
 
-            if (success) {
-                tvStatus.text = "Статус: ✅ Деактивирован"
-                Toast.makeText(this, "✅ Режим выключен", Toast.LENGTH_SHORT).show()
-            } else {
-                tvStatus.text = "Статус: ⚠️ Частично"
-                Toast.makeText(this, "⚠️ Частично", Toast.LENGTH_SHORT).show()
+                handler.post {
+                    hideOverlay()
+                    if (success) {
+                        tvStatus.text = "Статус: ✅ Деактивирован"
+                        Toast.makeText(this, "✅ Режим выключен", Toast.LENGTH_SHORT).show()
+                    } else {
+                        tvStatus.text = "Статус: ⚠️ Частично"
+                        Toast.makeText(this, "⚠️ $statusMessage", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("GSwitchMoto", "Ошибка выключения", e)
+                handler.post {
+                    hideOverlay()
+                    Toast.makeText(this, "Ошибка: ${e.message}", Toast.LENGTH_LONG).show()
+                }
             }
-        } catch (e: Exception) {
-            Log.e("GSwitchMoto", "Ошибка выключения", e)
-            Toast.makeText(this, "Ошибка: ${e.message}", Toast.LENGTH_LONG).show()
-        }
+        }.start()
     }
 }

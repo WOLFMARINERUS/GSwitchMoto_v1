@@ -3,22 +3,63 @@
     xmlns:tools="http://schemas.android.com/tools"
     package="com.example.gswitchmoto">
 
-    <!-- Разрешения -->
+    <!-- ==================== Wi-Fi и Сеть ==================== -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- ==================== Местоположение ==================== -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
+    <!-- ==================== Системные разрешения ==================== -->
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+
+    <!-- ==================== Для Android 12+ ==================== -->
     <uses-permission android:name="android.permission.WIFI_MANAGE" />
     <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />
     <uses-permission android:name="android.permission.TETHER_PRIVILEGED" />
+
+    <!-- ==================== Фоновая работа ==================== -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- ==================== Уведомления ==================== -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- ==================== Действия с приложениями ==================== -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
+
+    <!-- ==================== QUERIES (запросы пакетов) ==================== -->
+    <queries>
+        <!-- Intent для запуска приложений (Launcher) -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+
+        <!-- Intent для просмотра деталей приложений -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+
+        <!-- Intent для создания -->
+        <intent>
+            <action android:name="android.intent.action.CREATE" />
+            <category android:name="android.intent.category.DEFAULT" />
+        </intent>
+
+        <!-- Intent для обновления -->
+        <intent>
+            <action android:name="android.intent.action.UPDATE" />
+            <category android:name="android.intent.category.DEFAULT" />
+        </intent>
+    </queries>
 
     <application
         android:allowBackup="true"
@@ -29,6 +70,7 @@
         android:theme="@style/Theme.GSwitchMoto"
         tools:targetApi="34">
 
+        <!-- Shizuku провайдер -->
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
             android:authorities="${applicationId}.shizuku"
@@ -37,13 +79,22 @@
             android:multiprocess="false"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
+        <!-- Основная Activity -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:theme="@style/Theme.GSwitchMoto">
+            android:theme="@style/Theme.GSwitchMoto"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- Объявляем, что приложение может обрабатывать ACTION_VIEW -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="https" />
             </intent-filter>
         </activity>
 
@@ -60,6 +111,7 @@
                 android:resource="@xml/accessibility_service" />
         </service>
 
+        <!-- Foreground Service -->
         <service
             android:name=".HotspotService"
             android:enabled="true"
@@ -68,4 +120,5 @@
             android:stopWithTask="false" />
 
     </application>
+
 </manifest>
