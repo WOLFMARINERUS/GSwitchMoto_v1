@@ -1,7 +1,12 @@
 package com.example.gswitchmoto
 
 import android.Manifest
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.content.res.Configuration
@@ -37,6 +42,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnStop: Button
     private lateinit var tvStatus: TextView
     private lateinit var switchTheme: SwitchMaterial
+    private lateinit var switchBluetooth: SwitchMaterial
+    private lateinit var btnSelectBluetooth: Button
     private lateinit var spinnerApps: Spinner
 
     // Элементы заглушки
@@ -48,6 +55,7 @@ class MainActivity : AppCompatActivity() {
     private val SHIZUKU_REQUEST_CODE = 123
     private val PERMISSION_REQUEST_CODE = 100
     private val ACCESSIBILITY_REQUEST_CODE = 101
+    private val BLUETOOTH_ENABLE_REQUEST = 102
 
     private lateinit var wifiManager: WifiManager
     private var newProcessMethod: Method? = null
@@ -64,9 +72,75 @@ class MainActivity : AppCompatActivity() {
     private val KEY_SELECTED_APP = "selected_app_package"
     private val KEY_SELECTED_APP_LABEL = "selected_app_label"
 
+    // Bluetooth
+    private var bluetoothAdapter: BluetoothAdapter? = null
+    private var selectedDeviceAddress: String? = null
+
     // Для управления запуском и сворачиванием приложения
     private var appLaunchRunnable: Runnable? = null
     private var appMinimizeRunnable: Runnable? = null
+
+    // BroadcastReceiver для Bluetooth
+    private val bluetoothReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val action = intent.action
+
+            when (action) {
+                BluetoothDevice.ACTION_ACL_CONNECTED -> {
+                    val device = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                    }
+                    device?.let {
+                        if (selectedDeviceAddress == it.address) {
+                            Log.d("GSwitchMoto", "🔵 Выбранное устройство подключено: ${it.name}")
+                            // Автоматически запускаем режим
+                            if (shizukuAvailable) {
+                                showOverlay("Включение режима", "Bluetooth подключен, включаем GPS и точку доступа...")
+                                enableMode()
+                            }
+                        }
+                    }
+                }
+
+                BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
+                    val device = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                    }
+                    device?.let {
+                        if (selectedDeviceAddress == it.address) {
+                            Log.d("GSwitchMoto", "🔴 Выбранное устройство отключено: ${it.name}")
+                            // Автоматически выключаем режим
+                            if (shizukuAvailable) {
+                                showOverlay("Выключение режима", "Bluetooth отключен, выключаем GPS и точку доступа...")
+                                disableMode()
+                            }
+                        }
+                    }
+                }
+
+                BluetoothAdapter.ACTION_STATE_CHANGED -> {
+                    val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+                    when (state) {
+                        BluetoothAdapter.STATE_ON -> {
+                            Log.d("GSwitchMoto", "✅ Bluetooth включен")
+                            switchBluetooth.isChecked = true
+                        }
+                        BluetoothAdapter.STATE_OFF -> {
+                            Log.d("GSwitchMoto", "❌ Bluetooth выключен")
+                            switchBluetooth.isChecked = false
+                            selectedDeviceAddress = null
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -76,6 +150,8 @@ class MainActivity : AppCompatActivity() {
         btnStop = findViewById(R.id.btn_stop)
         tvStatus = findViewById(R.id.tv_status)
         switchTheme = findViewById(R.id.switch_theme)
+        switchBluetooth = findViewById(R.id.switch_bluetooth)
+        btnSelectBluetooth = findViewById(R.id.btn_select_bluetooth)
         spinnerApps = findViewById(R.id.spinner_apps)
 
         // Инициализация элементов заглушки
@@ -84,6 +160,7 @@ class MainActivity : AppCompatActivity() {
         overlaySubtitle = findViewById(R.id.overlay_subtitle)
 
         wifiManager = applicationContext.getSystemService(WifiManager::class.java)
+        bluetoothAdapter = BluetoothAdapter.getDefaultAdapter()
 
         val currentNightMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         switchTheme.isChecked = currentNightMode == Configuration.UI_MODE_NIGHT_YES
@@ -93,6 +170,9 @@ class MainActivity : AppCompatActivity() {
         checkShizukuPermission()
         checkAccessibilityService()
         startHotspotService()
+
+        // Регистрируем Bluetooth BroadcastReceiver
+        registerBluetoothReceiver()
 
         // Загружаем список приложений
         loadAppList()
@@ -126,6 +206,23 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        switchBluetooth.setOnCheckedChangeListener { _, isChecked ->
+            if (isChecked) {
+                enableBluetooth()
+            } else {
+                disableBluetooth()
+                selectedDeviceAddress = null
+            }
+        }
+
+        btnSelectBluetooth.setOnClickListener {
+            if (switchBluetooth.isChecked) {
+                openBluetoothSettings()
+            } else {
+                Toast.makeText(this, "Сначала включите Bluetooth", Toast.LENGTH_SHORT).show()
+            }
+        }
+
         spinnerApps.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 if (position > 0 && position < appList.size) {
@@ -141,6 +238,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onDestroy() {
+        super.onDestroy()
+        // Отменяем все задачи
+        cancelAppTasks()
+        // Отменяем регистрацию Bluetooth Receiver
+        try {
+            unregisterReceiver(bluetoothReceiver)
+        } catch (e: Exception) {
+            Log.w("GSwitchMoto", "Ошибка отмены регистрации Bluetooth Receiver", e)
+        }
+    }
+
     // ==================== Управление заглушкой ====================
 
     private fun showOverlay(title: String, subtitle: String) {
@@ -152,6 +261,68 @@ class MainActivity : AppCompatActivity() {
 
     private fun hideOverlay() {
         overlayContainer.visibility = View.GONE
+    }
+
+    // ==================== Bluetooth ====================
+
+    private fun registerBluetoothReceiver() {
+        val filter = IntentFilter().apply {
+            addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+            addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+        }
+        registerReceiver(bluetoothReceiver, filter)
+    }
+
+    private fun enableBluetooth() {
+        try {
+            // Метод 1: Через Shizuku
+            if (runShellCommand("svc bluetooth enable")) {
+                Log.d("GSwitchMoto", "✅ Bluetooth включен через Shizuku")
+                switchBluetooth.isChecked = true
+                return
+            }
+
+            // Метод 2: Через системный диалог
+            if (bluetoothAdapter != null && !bluetoothAdapter!!.isEnabled) {
+                val enableBtIntent = Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)
+                startActivityForResult(enableBtIntent, BLUETOOTH_ENABLE_REQUEST)
+            } else {
+                switchBluetooth.isChecked = true
+            }
+        } catch (e: Exception) {
+            Log.e("GSwitchMoto", "❌ Ошибка включения Bluetooth", e)
+            switchBluetooth.isChecked = false
+            Toast.makeText(this, "Ошибка включения Bluetooth", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun disableBluetooth() {
+        try {
+            // Метод 1: Через Shizuku
+            if (runShellCommand("svc bluetooth disable")) {
+                Log.d("GSwitchMoto", "✅ Bluetooth выключен через Shizuku")
+                switchBluetooth.isChecked = false
+                return
+            }
+
+            // Метод 2: Через системный API
+            bluetoothAdapter?.disable()
+            switchBluetooth.isChecked = false
+        } catch (e: Exception) {
+            Log.e("GSwitchMoto", "❌ Ошибка выключения Bluetooth", e)
+            switchBluetooth.isChecked = true
+        }
+    }
+
+    private fun openBluetoothSettings() {
+        try {
+            val intent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+            startActivity(intent)
+        } catch (e: Exception) {
+            Log.e("GSwitchMoto", "Ошибка открытия настроек Bluetooth", e)
+            Toast.makeText(this, "Не удалось открыть настройки Bluetooth", Toast.LENGTH_SHORT).show()
+        }
     }
 
     // ==================== Список приложений ====================
@@ -232,17 +403,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * Запускает выбранное приложение, затем сворачивает его через 2 секунды
-     */
+    // ==================== Управление приложением ====================
+
     private fun launchAndMinimizeApp() {
         selectedApp?.let { app ->
             if (app.packageName.isNotEmpty()) {
                 try {
-                    // Отменяем предыдущие задачи
                     cancelAppTasks()
 
-                    // Запускаем приложение
                     val intent = packageManager.getLaunchIntentForPackage(app.packageName)
                     if (intent != null) {
                         intent.addFlags(
@@ -253,7 +421,6 @@ class MainActivity : AppCompatActivity() {
                         startActivity(intent)
                         Log.d("GSwitchMoto", "✅ Запущено приложение: ${app.label}")
 
-                        // Планируем сворачивание через 2 секунды
                         appMinimizeRunnable = Runnable {
                             minimizeApp(app.packageName)
                         }
@@ -268,17 +435,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * Сворачивает приложение (отправляет его в фон)
-     */
     private fun minimizeApp(packageName: String) {
         try {
-            // Метод 1: Через Shizuku - сворачиваем приложение
             val minimizeCommand = "input keyevent KEYCODE_HOME"
             runShellCommand(minimizeCommand)
             Log.d("GSwitchMoto", "✅ Приложение свёрнуто через Home: $packageName")
 
-            // Дополнительно: отправляем приложение в фон через am
             try {
                 val backgroundCommand = "am start -a android.intent.action.MAIN -c android.intent.category.HOME"
                 runShellCommand(backgroundCommand)
@@ -287,7 +449,6 @@ class MainActivity : AppCompatActivity() {
                 Log.w("GSwitchMoto", "Не удалось отправить приложение в фон", e)
             }
 
-            // Метод 2: Альтернативный способ через ActivityManager
             try {
                 val activityManager = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
                 activityManager.moveTaskToFront(activityManager.getRunningTasks(1).first().id, 0)
@@ -299,9 +460,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * Отменяет все запланированные задачи для приложения
-     */
     private fun cancelAppTasks() {
         appLaunchRunnable?.let {
             handler.removeCallbacks(it)
@@ -314,24 +472,18 @@ class MainActivity : AppCompatActivity() {
         Log.d("GSwitchMoto", "🔄 Отменены задачи приложения")
     }
 
-    /**
-     * Завершает выбранное приложение
-     */
     private fun killSelectedApp() {
-        // Отменяем запланированные задачи
         cancelAppTasks()
 
         selectedApp?.let { app ->
             if (app.packageName.isNotEmpty()) {
                 try {
-                    // Метод 1: Через Shizuku (force-stop) - самый надёжный
                     val killCommand = "am force-stop ${app.packageName}"
                     if (runShellCommand(killCommand)) {
                         Log.d("GSwitchMoto", "✅ Приложение завершено через Shizuku: ${app.label}")
                         return
                     }
 
-                    // Метод 2: Через стандартный API
                     try {
                         val activityManager = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
                         activityManager.killBackgroundProcesses(app.packageName)
@@ -340,7 +492,6 @@ class MainActivity : AppCompatActivity() {
                         Log.e("GSwitchMoto", "❌ Ошибка завершения через ActivityManager", e)
                     }
 
-                    // Метод 3: Через shell (альтернативный)
                     try {
                         val altCommand = "pkill -f ${app.packageName}"
                         runShellCommand(altCommand)
@@ -451,8 +602,19 @@ class MainActivity : AppCompatActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == ACCESSIBILITY_REQUEST_CODE) {
-            checkAccessibilityService()
+        when (requestCode) {
+            ACCESSIBILITY_REQUEST_CODE -> {
+                checkAccessibilityService()
+            }
+            BLUETOOTH_ENABLE_REQUEST -> {
+                if (resultCode == RESULT_OK) {
+                    switchBluetooth.isChecked = true
+                    Toast.makeText(this, "✅ Bluetooth включен", Toast.LENGTH_SHORT).show()
+                } else {
+                    switchBluetooth.isChecked = false
+                    Toast.makeText(this, "❌ Bluetooth не включен", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
     }
 
@@ -486,6 +648,11 @@ class MainActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             permissions.add("android.permission.WIFI_MANAGE")
             permissions.add(Manifest.permission.NEARBY_WIFI_DEVICES)
+            permissions.add(Manifest.permission.BLUETOOTH_CONNECT)
+            permissions.add(Manifest.permission.BLUETOOTH_SCAN)
+        } else {
+            permissions.add(Manifest.permission.BLUETOOTH)
+            permissions.add(Manifest.permission.BLUETOOTH_ADMIN)
         }
 
         val pendingPermissions = permissions.filter {
@@ -615,12 +782,8 @@ class MainActivity : AppCompatActivity() {
                 var success = true
                 var statusMessage = ""
 
-                val wifiDisabled = runShellCommand("svc wifi disable")
-                if (!wifiDisabled) {
-                    success = false
-                    statusMessage += "❌ Wi-Fi, "
-                    Log.e("GSwitchMoto", "❌ Не удалось выключить Wi-Fi")
-                }
+                // Убираем принудительное выключение Wi-Fi
+                // val wifiDisabled = runShellCommand("svc wifi disable")
 
                 val gpsEnabled = runShellCommand("settings put secure location_mode 3")
                 if (!gpsEnabled) {
@@ -636,12 +799,9 @@ class MainActivity : AppCompatActivity() {
                     Log.e("GSwitchMoto", "❌ Не удалось включить точку доступа")
                 }
 
-                // Запуск выбранного приложения через 3 секунды, затем сворачивание через 2 секунды
                 if (hotspotEnabled && selectedApp != null && selectedApp!!.packageName.isNotEmpty()) {
-                    // Отменяем предыдущие задачи
                     cancelAppTasks()
 
-                    // Планируем запуск через 3 секунды
                     appLaunchRunnable = Runnable {
                         launchAndMinimizeApp()
                     }
@@ -675,25 +835,18 @@ class MainActivity : AppCompatActivity() {
                 var success = true
                 var statusMessage = ""
 
-                // 1. Отменяем все запланированные задачи для приложения
                 cancelAppTasks()
 
-                // 2. Завершаем выбранное приложение ДО выключения режима
                 if (selectedApp != null && selectedApp!!.packageName.isNotEmpty()) {
                     runOnUiThread {
                         killSelectedApp()
                         Toast.makeText(this, "🛑 Приложение завершено", Toast.LENGTH_SHORT).show()
                     }
-                    // Даём время на завершение
                     Thread.sleep(500)
                 }
 
-                val wifiEnabled = runShellCommand("svc wifi enable")
-                if (!wifiEnabled) {
-                    success = false
-                    statusMessage += "❌ Wi-Fi, "
-                    Log.e("GSwitchMoto", "❌ Не удалось включить Wi-Fi")
-                }
+                // Убираем принудительное включение Wi-Fi
+                // val wifiEnabled = runShellCommand("svc wifi enable")
 
                 val gpsDisabled = runShellCommand("settings put secure location_mode 0")
                 if (!gpsDisabled) {
@@ -727,11 +880,5 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }.start()
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        // Отменяем все задачи при уничтожении Activity
-        cancelAppTasks()
     }
 }

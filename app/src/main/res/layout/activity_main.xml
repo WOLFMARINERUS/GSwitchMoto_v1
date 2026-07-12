@@ -183,6 +183,42 @@
                         android:checked="false" />
                 </LinearLayout>
 
+                <!-- Bluetooth -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:paddingVertical="4dp">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Bluetooth"
+                        android:textSize="14sp"
+                        android:textColor="?android:attr/textColorPrimary" />
+
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/switch_bluetooth"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:checked="false" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_select_bluetooth"
+                        android:layout_width="wrap_content"
+                        android:layout_height="36dp"
+                        android:text="🔍"
+                        android:textSize="14sp"
+                        android:paddingHorizontal="8dp"
+                        android:layout_marginStart="8dp"
+                        app:cornerRadius="8dp"
+                        app:backgroundTint="?attr/colorPrimary"
+                        android:textColor="?attr/colorOnPrimary"
+                        android:minWidth="40dp" />
+                </LinearLayout>
+
                 <!-- Выбор приложения для запуска после раздачи -->
                 <LinearLayout
                     android:layout_width="match_parent"
