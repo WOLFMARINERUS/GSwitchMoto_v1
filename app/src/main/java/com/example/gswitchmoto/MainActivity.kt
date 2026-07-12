@@ -18,6 +18,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import android.view.View
+import android.view.WindowManager
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -29,7 +30,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import com.google.android.material.switchmaterial.SwitchMaterial
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuRemoteProcess
 import java.io.BufferedReader
@@ -40,6 +40,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var btnStart: Button
     private lateinit var btnStop: Button
+    private lateinit var btnStartShizukuWifi: Button
     private lateinit var tvStatus: TextView
     private lateinit var tvThemeIcon: TextView
     private lateinit var spinnerBluetoothDevices: Spinner
@@ -71,10 +72,12 @@ class MainActivity : AppCompatActivity() {
 
     // SharedPreferences
     private val PREFS_NAME = "GSwitchMotoPrefs"
+    private val THEME_PREFS_NAME = "GSwitchMotoThemePrefs"
     private val KEY_SELECTED_APP = "selected_app_package"
     private val KEY_SELECTED_APP_LABEL = "selected_app_label"
     private val KEY_SELECTED_BLUETOOTH_ADDRESS = "selected_bluetooth_address"
     private val KEY_SELECTED_BLUETOOTH_NAME = "selected_bluetooth_name"
+    private val KEY_THEME_DARK = "is_dark_theme"
 
     // Bluetooth
     private var bluetoothAdapter: BluetoothAdapter? = null
@@ -82,7 +85,10 @@ class MainActivity : AppCompatActivity() {
     // Для управления запуском и сворачиванием приложения
     private var appLaunchRunnable: Runnable? = null
     private var appMinimizeRunnable: Runnable? = null
+    private var appMinimizeSelfRunnable: Runnable? = null
     private var isDarkTheme = false
+    private var isOverlayShowing = false
+    private var isAppMinimized = false
 
     // BroadcastReceiver для Bluetooth
     private val bluetoothReceiver = object : BroadcastReceiver() {
@@ -165,6 +171,7 @@ class MainActivity : AppCompatActivity() {
 
         btnStart = findViewById(R.id.btn_start)
         btnStop = findViewById(R.id.btn_stop)
+        btnStartShizukuWifi = findViewById(R.id.btn_start_shizuku_wifi)
         tvStatus = findViewById(R.id.tv_status)
         tvThemeIcon = findViewById(R.id.tv_theme_icon)
         spinnerBluetoothDevices = findViewById(R.id.spinner_bluetooth_devices)
@@ -178,9 +185,13 @@ class MainActivity : AppCompatActivity() {
         wifiManager = applicationContext.getSystemService(WifiManager::class.java)
         bluetoothAdapter = BluetoothAdapter.getDefaultAdapter()
 
-        // Проверяем текущую тему
-        val currentNightMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
-        isDarkTheme = currentNightMode == Configuration.UI_MODE_NIGHT_YES
+        // Загружаем сохранённое состояние темы
+        loadThemeState()
+        if (isDarkTheme) {
+            AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
+        } else {
+            AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
+        }
         updateThemeIcon()
 
         initReflection()
@@ -218,6 +229,11 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        // Обработчик кнопки запуска Shizuku (иконка Play)
+        btnStartShizukuWifi.setOnClickListener {
+            startShizukuApp()
+        }
+
         // Обработчик нажатия на иконку темы
         tvThemeIcon.setOnClickListener {
             toggleTheme()
@@ -233,7 +249,6 @@ class MainActivity : AppCompatActivity() {
                     )
                     Log.d("GSwitchMoto", "Выбрано Bluetooth устройство: ${selectedBluetoothDevice!!.name}")
 
-                    // Проверяем, подключено ли выбранное устройство
                     if (isDeviceConnected(selectedBluetoothDevice!!.address)) {
                         Toast.makeText(this@MainActivity, "✅ Устройство уже подключено", Toast.LENGTH_SHORT).show()
                         if (shizukuAvailable) {
@@ -278,6 +293,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun toggleTheme() {
         isDarkTheme = !isDarkTheme
+        saveThemeState()
+
         if (isDarkTheme) {
             AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
             Toast.makeText(this, "🌙 Тёмная тема", Toast.LENGTH_SHORT).show()
@@ -290,22 +307,92 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateThemeIcon() {
         if (isDarkTheme) {
-            tvThemeIcon.text = "🌙"
+            tvThemeIcon.text = "●"
+            tvThemeIcon.setTextColor(ContextCompat.getColor(this, android.R.color.white))
+            tvThemeIcon.textSize = 32f
         } else {
-            tvThemeIcon.text = "☀️"
+            tvThemeIcon.text = "○"
+            tvThemeIcon.setTextColor(ContextCompat.getColor(this, android.R.color.black))
+            tvThemeIcon.textSize = 32f
+        }
+    }
+
+    private fun saveThemeState() {
+        val prefs = getSharedPreferences(THEME_PREFS_NAME, MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_THEME_DARK, isDarkTheme).apply()
+    }
+
+    private fun loadThemeState() {
+        val prefs = getSharedPreferences(THEME_PREFS_NAME, MODE_PRIVATE)
+        isDarkTheme = prefs.getBoolean(KEY_THEME_DARK, false)
+    }
+
+    // ==================== Запуск Shizuku ====================
+
+    private fun startShizukuApp() {
+        try {
+            // Метод 1: Запуск Shizuku Manager
+            try {
+                val intent = packageManager.getLaunchIntentForPackage("moe.shizuku.manager")
+                if (intent != null) {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(intent)
+                    Toast.makeText(this, "📱 Открыт Shizuku Manager", Toast.LENGTH_SHORT).show()
+                    Log.d("GSwitchMoto", "✅ Открыт Shizuku Manager")
+                    return
+                }
+            } catch (e: Exception) {
+                Log.w("GSwitchMoto", "Не удалось открыть Shizuku Manager", e)
+            }
+
+            // Метод 2: Запуск через Intent
+            try {
+                val intent = Intent("moe.shizuku.manager.action.START_SERVER")
+                intent.setPackage("moe.shizuku.manager")
+                startActivity(intent)
+                Toast.makeText(this, "🔄 Запуск Shizuku...", Toast.LENGTH_SHORT).show()
+                Log.d("GSwitchMoto", "✅ Запущен Intent START_SERVER")
+                return
+            } catch (e: Exception) {
+                Log.w("GSwitchMoto", "Intent START_SERVER не сработал", e)
+            }
+
+            // Метод 3: Открыть Play Market
+            try {
+                val intent = Intent(Intent.ACTION_VIEW)
+                intent.data = android.net.Uri.parse("market://details?id=moe.shizuku.manager")
+                startActivity(intent)
+                Toast.makeText(
+                    this,
+                    "Установите Shizuku из Play Market",
+                    Toast.LENGTH_LONG
+                ).show()
+            } catch (e: Exception) {
+                Log.w("GSwitchMoto", "Не удалось открыть Play Market", e)
+            }
+
+        } catch (e: Exception) {
+            Log.e("GSwitchMoto", "❌ Ошибка запуска Shizuku", e)
+            Toast.makeText(this, "Ошибка: ${e.message}", Toast.LENGTH_SHORT).show()
         }
     }
 
     // ==================== Управление заглушкой ====================
 
     private fun showOverlay(title: String, subtitle: String) {
+        isOverlayShowing = true
         overlayTitle.text = title
         overlaySubtitle.text = subtitle
         overlayContainer.visibility = View.VISIBLE
         overlayContainer.bringToFront()
+        // Делаем заглушку поверх всех окон
+        overlayContainer.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
     }
 
     private fun hideOverlay() {
+        isOverlayShowing = false
         overlayContainer.visibility = View.GONE
     }
 
@@ -395,7 +482,7 @@ class MainActivity : AppCompatActivity() {
                     try {
                         val method = device.javaClass.getMethod("getConnectionState")
                         val state = method.invoke(device) as Int
-                        return state == 2 // STATE_CONNECTED
+                        return state == 2
                     } catch (e: Exception) {
                         return true
                     }
@@ -503,16 +590,23 @@ class MainActivity : AppCompatActivity() {
                         startActivity(intent)
                         Log.d("GSwitchMoto", "✅ Запущено приложение: ${app.label}")
 
+                        // Запускаем минимизацию через 2 секунды
                         appMinimizeRunnable = Runnable {
                             minimizeApp(app.packageName)
                         }
                         backgroundHandler.postDelayed(appMinimizeRunnable!!, 2000)
                     } else {
                         Log.e("GSwitchMoto", "❌ Не удалось запустить приложение: ${app.label}")
+                        // Если не удалось запустить, скрываем заглушку
+                        hideOverlay()
                     }
                 } catch (e: Exception) {
                     Log.e("GSwitchMoto", "❌ Ошибка запуска приложения", e)
+                    hideOverlay()
                 }
+            } else {
+                // Если приложение не выбрано, скрываем заглушку
+                hideOverlay()
             }
         }
     }
@@ -537,8 +631,36 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 Log.w("GSwitchMoto", "Не удалось свернуть через ActivityManager", e)
             }
+
+            // Отмечаем, что приложение свёрнуто
+            isAppMinimized = true
+
+            // Скрываем заглушку после сворачивания приложения
+            handler.post {
+                hideOverlay()
+                Toast.makeText(this, "✅ Приложение запущено в фоне", Toast.LENGTH_SHORT).show()
+            }
+
+            // Сворачиваем наше приложение через 1 секунду после сворачивания GPS/GNSS
+            appMinimizeSelfRunnable = Runnable {
+                minimizeSelf()
+            }
+            handler.postDelayed(appMinimizeSelfRunnable!!, 1000)
+
         } catch (e: Exception) {
             Log.e("GSwitchMoto", "❌ Ошибка сворачивания приложения", e)
+            hideOverlay()
+        }
+    }
+
+    private fun minimizeSelf() {
+        try {
+            // Сворачиваем наше приложение
+            val minimizeCommand = "input keyevent KEYCODE_HOME"
+            runShellCommand(minimizeCommand)
+            Log.d("GSwitchMoto", "✅ Наше приложение свёрнуто")
+        } catch (e: Exception) {
+            Log.e("GSwitchMoto", "❌ Ошибка сворачивания нашего приложения", e)
         }
     }
 
@@ -551,6 +673,11 @@ class MainActivity : AppCompatActivity() {
             backgroundHandler.removeCallbacks(it)
             appMinimizeRunnable = null
         }
+        appMinimizeSelfRunnable?.let {
+            handler.removeCallbacks(it)
+            appMinimizeSelfRunnable = null
+        }
+        isAppMinimized = false
         Log.d("GSwitchMoto", "🔄 Отменены задачи приложения")
     }
 
@@ -869,6 +996,7 @@ class MainActivity : AppCompatActivity() {
                     Log.e("GSwitchMoto", "❌ Не удалось включить точку доступа")
                 }
 
+                // Запуск выбранного приложения через 3 секунды
                 if (hotspotEnabled && selectedApp != null && selectedApp!!.packageName.isNotEmpty()) {
                     cancelAppTasks()
 
@@ -877,18 +1005,24 @@ class MainActivity : AppCompatActivity() {
                     }
                     handler.postDelayed(appLaunchRunnable!!, 3000)
                     Log.d("GSwitchMoto", "⏳ Запланирован запуск приложения через 3 секунды")
-                }
+                } else {
+                    // Если приложение не выбрано, скрываем заглушку и сворачиваемся через 1 секунду
+                    handler.postDelayed({
+                        hideOverlay()
+                        minimizeSelf()
+                    }, 1000)
 
-                handler.post {
-                    hideOverlay()
-                    if (success) {
-                        tvStatus.text = "Статус: ✅ Активен"
-                        Toast.makeText(this, "✅ Режим включен", Toast.LENGTH_SHORT).show()
-                    } else {
-                        tvStatus.text = "Статус: ⚠️ Частично"
-                        Toast.makeText(this, "⚠️ $statusMessage", Toast.LENGTH_SHORT).show()
+                    handler.post {
+                        if (success) {
+                            tvStatus.text = "Статус: ✅ Активен"
+                            Toast.makeText(this, "✅ Режим включен", Toast.LENGTH_SHORT).show()
+                        } else {
+                            tvStatus.text = "Статус: ⚠️ Частично"
+                            Toast.makeText(this, "⚠️ $statusMessage", Toast.LENGTH_SHORT).show()
+                        }
                     }
                 }
+
             } catch (e: Exception) {
                 Log.e("GSwitchMoto", "Ошибка включения", e)
                 handler.post {
