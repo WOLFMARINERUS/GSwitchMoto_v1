@@ -1,14 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Простая тема для тёмного режима -->
     <style name="Theme.GSwitchMoto" parent="Theme.MaterialComponents.DayNight.NoActionBar">
-        <item name="colorPrimary">#BB86FC</item>
-        <item name="colorPrimaryVariant">#3700B3</item>
-        <item name="colorOnPrimary">#000000</item>
-        <item name="colorSecondary">#03DAC5</item>
-        <item name="colorSecondaryVariant">#018786</item>
-        <item name="colorOnSecondary">#000000</item>
-        <item name="android:windowBackground">@color/black</item>
-        <item name="colorSurface">@color/black</item>
-        <item name="colorOnSurface">@color/white</item>
+        <item name="colorPrimary">#9ACAFF</item>
+        <item name="colorPrimaryVariant">#004A6D</item>
+        <item name="colorOnPrimary">#003450</item>
+        <item name="colorSecondary">#B4CBE3</item>
+        <item name="colorSecondaryVariant">#364B5F</item>
+        <item name="colorOnSecondary">#1E3347</item>
+        <item name="android:windowBackground">#121212</item>
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
     </style>
 </resources>
