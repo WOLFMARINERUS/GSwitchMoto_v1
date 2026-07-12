@@ -41,9 +41,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnStart: Button
     private lateinit var btnStop: Button
     private lateinit var tvStatus: TextView
-    private lateinit var switchTheme: SwitchMaterial
-    private lateinit var switchBluetooth: SwitchMaterial
-    private lateinit var btnSelectBluetooth: Button
+    private lateinit var tvThemeIcon: TextView
+    private lateinit var spinnerBluetoothDevices: Spinner
     private lateinit var spinnerApps: Spinner
 
     // Элементы заглушки
@@ -55,7 +54,6 @@ class MainActivity : AppCompatActivity() {
     private val SHIZUKU_REQUEST_CODE = 123
     private val PERMISSION_REQUEST_CODE = 100
     private val ACCESSIBILITY_REQUEST_CODE = 101
-    private val BLUETOOTH_ENABLE_REQUEST = 102
 
     private lateinit var wifiManager: WifiManager
     private var newProcessMethod: Method? = null
@@ -67,18 +65,24 @@ class MainActivity : AppCompatActivity() {
     private lateinit var appList: MutableList<AppInfo>
     private var selectedApp: AppInfo? = null
 
-    // SharedPreferences для сохранения выбранного приложения
+    // Список Bluetooth устройств
+    private lateinit var bluetoothDeviceList: MutableList<BluetoothDeviceInfo>
+    private var selectedBluetoothDevice: BluetoothDeviceInfo? = null
+
+    // SharedPreferences
     private val PREFS_NAME = "GSwitchMotoPrefs"
     private val KEY_SELECTED_APP = "selected_app_package"
     private val KEY_SELECTED_APP_LABEL = "selected_app_label"
+    private val KEY_SELECTED_BLUETOOTH_ADDRESS = "selected_bluetooth_address"
+    private val KEY_SELECTED_BLUETOOTH_NAME = "selected_bluetooth_name"
 
     // Bluetooth
     private var bluetoothAdapter: BluetoothAdapter? = null
-    private var selectedDeviceAddress: String? = null
 
     // Для управления запуском и сворачиванием приложения
     private var appLaunchRunnable: Runnable? = null
     private var appMinimizeRunnable: Runnable? = null
+    private var isDarkTheme = false
 
     // BroadcastReceiver для Bluetooth
     private val bluetoothReceiver = object : BroadcastReceiver() {
@@ -94,9 +98,8 @@ class MainActivity : AppCompatActivity() {
                         intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
                     }
                     device?.let {
-                        if (selectedDeviceAddress == it.address) {
+                        if (selectedBluetoothDevice?.address == it.address) {
                             Log.d("GSwitchMoto", "🔵 Выбранное устройство подключено: ${it.name}")
-                            // Автоматически запускаем режим
                             if (shizukuAvailable) {
                                 showOverlay("Включение режима", "Bluetooth подключен, включаем GPS и точку доступа...")
                                 enableMode()
@@ -113,9 +116,8 @@ class MainActivity : AppCompatActivity() {
                         intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
                     }
                     device?.let {
-                        if (selectedDeviceAddress == it.address) {
+                        if (selectedBluetoothDevice?.address == it.address) {
                             Log.d("GSwitchMoto", "🔴 Выбранное устройство отключено: ${it.name}")
-                            // Автоматически выключаем режим
                             if (shizukuAvailable) {
                                 showOverlay("Выключение режима", "Bluetooth отключен, выключаем GPS и точку доступа...")
                                 disableMode()
@@ -129,18 +131,33 @@ class MainActivity : AppCompatActivity() {
                     when (state) {
                         BluetoothAdapter.STATE_ON -> {
                             Log.d("GSwitchMoto", "✅ Bluetooth включен")
-                            switchBluetooth.isChecked = true
+                            loadBluetoothDevices()
                         }
                         BluetoothAdapter.STATE_OFF -> {
                             Log.d("GSwitchMoto", "❌ Bluetooth выключен")
-                            switchBluetooth.isChecked = false
-                            selectedDeviceAddress = null
+                        }
+                    }
+                }
+
+                BluetoothDevice.ACTION_FOUND -> {
+                    val device = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                    }
+                    device?.let {
+                        if (it.name != null && !bluetoothDeviceList.any { dev -> dev.address == it.address }) {
+                            bluetoothDeviceList.add(BluetoothDeviceInfo(it.name, it.address))
+                            updateBluetoothSpinner()
                         }
                     }
                 }
             }
         }
     }
+
+    data class BluetoothDeviceInfo(val name: String, val address: String)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -149,9 +166,8 @@ class MainActivity : AppCompatActivity() {
         btnStart = findViewById(R.id.btn_start)
         btnStop = findViewById(R.id.btn_stop)
         tvStatus = findViewById(R.id.tv_status)
-        switchTheme = findViewById(R.id.switch_theme)
-        switchBluetooth = findViewById(R.id.switch_bluetooth)
-        btnSelectBluetooth = findViewById(R.id.btn_select_bluetooth)
+        tvThemeIcon = findViewById(R.id.tv_theme_icon)
+        spinnerBluetoothDevices = findViewById(R.id.spinner_bluetooth_devices)
         spinnerApps = findViewById(R.id.spinner_apps)
 
         // Инициализация элементов заглушки
@@ -162,8 +178,10 @@ class MainActivity : AppCompatActivity() {
         wifiManager = applicationContext.getSystemService(WifiManager::class.java)
         bluetoothAdapter = BluetoothAdapter.getDefaultAdapter()
 
+        // Проверяем текущую тему
         val currentNightMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
-        switchTheme.isChecked = currentNightMode == Configuration.UI_MODE_NIGHT_YES
+        isDarkTheme = currentNightMode == Configuration.UI_MODE_NIGHT_YES
+        updateThemeIcon()
 
         initReflection()
         requestAllPermissions()
@@ -178,9 +196,13 @@ class MainActivity : AppCompatActivity() {
         loadAppList()
         loadSavedApp()
 
+        // Загружаем Bluetooth устройства
+        loadBluetoothDevices()
+        loadSavedBluetoothDevice()
+
         btnStart.setOnClickListener {
             if (shizukuAvailable) {
-                showOverlay("Включение режима", "Выключаем Wi-Fi, включаем GPS и точку доступа...")
+                showOverlay("Включение режима", "Включаем GPS и точку доступа...")
                 enableMode()
             } else {
                 Toast.makeText(this, "❌ Shizuku не доступен", Toast.LENGTH_SHORT).show()
@@ -189,38 +211,42 @@ class MainActivity : AppCompatActivity() {
 
         btnStop.setOnClickListener {
             if (shizukuAvailable) {
-                showOverlay("Выключение режима", "Включаем Wi-Fi, выключаем GPS и точку доступа...")
+                showOverlay("Выключение режима", "Выключаем GPS и точку доступа...")
                 disableMode()
             } else {
                 Toast.makeText(this, "❌ Shizuku не доступен", Toast.LENGTH_SHORT).show()
             }
         }
 
-        switchTheme.setOnCheckedChangeListener { _, isChecked ->
-            if (isChecked) {
-                AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
-                Toast.makeText(this, "🌙 Тёмная тема", Toast.LENGTH_SHORT).show()
-            } else {
-                AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
-                Toast.makeText(this, "☀️ Светлая тема", Toast.LENGTH_SHORT).show()
-            }
+        // Обработчик нажатия на иконку темы
+        tvThemeIcon.setOnClickListener {
+            toggleTheme()
         }
 
-        switchBluetooth.setOnCheckedChangeListener { _, isChecked ->
-            if (isChecked) {
-                enableBluetooth()
-            } else {
-                disableBluetooth()
-                selectedDeviceAddress = null
-            }
-        }
+        spinnerBluetoothDevices.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (position > 0 && position < bluetoothDeviceList.size) {
+                    selectedBluetoothDevice = bluetoothDeviceList[position]
+                    saveSelectedBluetoothDevice(
+                        selectedBluetoothDevice!!.address,
+                        selectedBluetoothDevice!!.name
+                    )
+                    Log.d("GSwitchMoto", "Выбрано Bluetooth устройство: ${selectedBluetoothDevice!!.name}")
 
-        btnSelectBluetooth.setOnClickListener {
-            if (switchBluetooth.isChecked) {
-                openBluetoothSettings()
-            } else {
-                Toast.makeText(this, "Сначала включите Bluetooth", Toast.LENGTH_SHORT).show()
+                    // Проверяем, подключено ли выбранное устройство
+                    if (isDeviceConnected(selectedBluetoothDevice!!.address)) {
+                        Toast.makeText(this@MainActivity, "✅ Устройство уже подключено", Toast.LENGTH_SHORT).show()
+                        if (shizukuAvailable) {
+                            showOverlay("Включение режима", "Bluetooth подключен, включаем GPS и точку доступа...")
+                            enableMode()
+                        }
+                    }
+                } else {
+                    selectedBluetoothDevice = null
+                    saveSelectedBluetoothDevice("", "")
+                }
             }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
         spinnerApps.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
@@ -240,13 +266,33 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        // Отменяем все задачи
         cancelAppTasks()
-        // Отменяем регистрацию Bluetooth Receiver
         try {
             unregisterReceiver(bluetoothReceiver)
         } catch (e: Exception) {
             Log.w("GSwitchMoto", "Ошибка отмены регистрации Bluetooth Receiver", e)
+        }
+    }
+
+    // ==================== Управление темой ====================
+
+    private fun toggleTheme() {
+        isDarkTheme = !isDarkTheme
+        if (isDarkTheme) {
+            AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
+            Toast.makeText(this, "🌙 Тёмная тема", Toast.LENGTH_SHORT).show()
+        } else {
+            AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
+            Toast.makeText(this, "☀️ Светлая тема", Toast.LENGTH_SHORT).show()
+        }
+        updateThemeIcon()
+    }
+
+    private fun updateThemeIcon() {
+        if (isDarkTheme) {
+            tvThemeIcon.text = "🌙"
+        } else {
+            tvThemeIcon.text = "☀️"
         }
     }
 
@@ -270,59 +316,95 @@ class MainActivity : AppCompatActivity() {
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
             addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
             addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+            addAction(BluetoothDevice.ACTION_FOUND)
         }
         registerReceiver(bluetoothReceiver, filter)
     }
 
-    private fun enableBluetooth() {
-        try {
-            // Метод 1: Через Shizuku
-            if (runShellCommand("svc bluetooth enable")) {
-                Log.d("GSwitchMoto", "✅ Bluetooth включен через Shizuku")
-                switchBluetooth.isChecked = true
-                return
-            }
+    private fun loadBluetoothDevices() {
+        bluetoothDeviceList = mutableListOf()
+        bluetoothDeviceList.add(BluetoothDeviceInfo("-- Не выбрано --", ""))
 
-            // Метод 2: Через системный диалог
-            if (bluetoothAdapter != null && !bluetoothAdapter!!.isEnabled) {
-                val enableBtIntent = Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)
-                startActivityForResult(enableBtIntent, BLUETOOTH_ENABLE_REQUEST)
-            } else {
-                switchBluetooth.isChecked = true
+        if (bluetoothAdapter != null && bluetoothAdapter!!.isEnabled) {
+            val pairedDevices = bluetoothAdapter!!.bondedDevices
+            for (device in pairedDevices) {
+                if (device.name != null) {
+                    bluetoothDeviceList.add(BluetoothDeviceInfo(device.name, device.address))
+                }
             }
-        } catch (e: Exception) {
-            Log.e("GSwitchMoto", "❌ Ошибка включения Bluetooth", e)
-            switchBluetooth.isChecked = false
-            Toast.makeText(this, "Ошибка включения Bluetooth", Toast.LENGTH_SHORT).show()
+        }
+
+        updateBluetoothSpinner()
+    }
+
+    private fun updateBluetoothSpinner() {
+        val adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_item,
+            bluetoothDeviceList.map { it.name }
+        )
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        spinnerBluetoothDevices.adapter = adapter
+    }
+
+    private fun saveSelectedBluetoothDevice(address: String, name: String) {
+        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        prefs.edit().apply {
+            putString(KEY_SELECTED_BLUETOOTH_ADDRESS, address)
+            putString(KEY_SELECTED_BLUETOOTH_NAME, name)
+            apply()
+        }
+        Log.d("GSwitchMoto", "💾 Сохранено Bluetooth устройство: $name ($address)")
+    }
+
+    private fun loadSavedBluetoothDevice() {
+        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        val savedAddress = prefs.getString(KEY_SELECTED_BLUETOOTH_ADDRESS, "")
+        val savedName = prefs.getString(KEY_SELECTED_BLUETOOTH_NAME, "")
+
+        if (!savedAddress.isNullOrEmpty()) {
+            for ((index, device) in bluetoothDeviceList.withIndex()) {
+                if (device.address == savedAddress) {
+                    spinnerBluetoothDevices.setSelection(index)
+                    selectedBluetoothDevice = device
+                    Log.d("GSwitchMoto", "📂 Загружено сохранённое Bluetooth устройство: ${device.name}")
+
+                    if (isDeviceConnected(device.address)) {
+                        Toast.makeText(this, "📂 Загружено: ${device.name} (подключено)", Toast.LENGTH_SHORT).show()
+                        if (shizukuAvailable) {
+                            showOverlay("Включение режима", "Bluetooth подключен, включаем GPS и точку доступа...")
+                            enableMode()
+                        }
+                    } else {
+                        Toast.makeText(this, "📂 Загружено: ${device.name}", Toast.LENGTH_SHORT).show()
+                    }
+                    return
+                }
+            }
+            Log.w("GSwitchMoto", "⚠️ Сохранённое Bluetooth устройство не найдено: $savedName")
         }
     }
 
-    private fun disableBluetooth() {
+    private fun isDeviceConnected(address: String): Boolean {
+        if (bluetoothAdapter == null || !bluetoothAdapter!!.isEnabled) return false
+
         try {
-            // Метод 1: Через Shizuku
-            if (runShellCommand("svc bluetooth disable")) {
-                Log.d("GSwitchMoto", "✅ Bluetooth выключен через Shizuku")
-                switchBluetooth.isChecked = false
-                return
+            val connectedDevices = bluetoothAdapter!!.bondedDevices
+            for (device in connectedDevices) {
+                if (device.address == address) {
+                    try {
+                        val method = device.javaClass.getMethod("getConnectionState")
+                        val state = method.invoke(device) as Int
+                        return state == 2 // STATE_CONNECTED
+                    } catch (e: Exception) {
+                        return true
+                    }
+                }
             }
-
-            // Метод 2: Через системный API
-            bluetoothAdapter?.disable()
-            switchBluetooth.isChecked = false
         } catch (e: Exception) {
-            Log.e("GSwitchMoto", "❌ Ошибка выключения Bluetooth", e)
-            switchBluetooth.isChecked = true
+            Log.w("GSwitchMoto", "Ошибка проверки подключения Bluetooth", e)
         }
-    }
-
-    private fun openBluetoothSettings() {
-        try {
-            val intent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
-            startActivity(intent)
-        } catch (e: Exception) {
-            Log.e("GSwitchMoto", "Ошибка открытия настроек Bluetooth", e)
-            Toast.makeText(this, "Не удалось открыть настройки Bluetooth", Toast.LENGTH_SHORT).show()
-        }
+        return false
     }
 
     // ==================== Список приложений ====================
@@ -606,15 +688,6 @@ class MainActivity : AppCompatActivity() {
             ACCESSIBILITY_REQUEST_CODE -> {
                 checkAccessibilityService()
             }
-            BLUETOOTH_ENABLE_REQUEST -> {
-                if (resultCode == RESULT_OK) {
-                    switchBluetooth.isChecked = true
-                    Toast.makeText(this, "✅ Bluetooth включен", Toast.LENGTH_SHORT).show()
-                } else {
-                    switchBluetooth.isChecked = false
-                    Toast.makeText(this, "❌ Bluetooth не включен", Toast.LENGTH_SHORT).show()
-                }
-            }
         }
     }
 
@@ -782,9 +855,6 @@ class MainActivity : AppCompatActivity() {
                 var success = true
                 var statusMessage = ""
 
-                // Убираем принудительное выключение Wi-Fi
-                // val wifiDisabled = runShellCommand("svc wifi disable")
-
                 val gpsEnabled = runShellCommand("settings put secure location_mode 3")
                 if (!gpsEnabled) {
                     success = false
@@ -844,9 +914,6 @@ class MainActivity : AppCompatActivity() {
                     }
                     Thread.sleep(500)
                 }
-
-                // Убираем принудительное включение Wi-Fi
-                // val wifiEnabled = runShellCommand("svc wifi enable")
 
                 val gpsDisabled = runShellCommand("settings put secure location_mode 0")
                 if (!gpsDisabled) {

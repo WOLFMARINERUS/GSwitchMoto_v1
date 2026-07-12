@@ -5,7 +5,6 @@
     android:layout_height="match_parent"
     android:background="?android:attr/windowBackground">
 
-    <!-- Убираем ScrollView, чтобы блоки занимали ровно 100% высоты экрана -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
@@ -13,7 +12,7 @@
         android:padding="16dp"
         android:weightSum="4">
 
-        <!-- Блок 1: Шапка (25% экрана) -->
+        <!-- Блок 1: Шапка -->
         <androidx.cardview.widget.CardView
             android:id="@+id/header_card"
             android:layout_width="match_parent"
@@ -23,44 +22,72 @@
             app:cardElevation="4dp"
             android:layout_marginBottom="8dp">
 
-            <LinearLayout
+            <RelativeLayout
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:orientation="vertical"
-                android:gravity="center"
                 android:padding="20dp"
                 android:background="@drawable/gradient_header">
 
-                <TextView
+                <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="⚡"
-                    android:textSize="32sp"
-                    android:layout_marginBottom="4dp" />
+                    android:orientation="vertical"
+                    android:gravity="center_vertical"
+                    android:layout_centerVertical="true">
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="GSwitch Moto"
-                    android:textSize="24sp"
-                    android:textStyle="bold"
-                    android:textColor="@android:color/white" />
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="⚡"
+                        android:textSize="28sp"
+                        android:layout_marginBottom="4dp" />
 
-                <TextView
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="GSwitch Moto"
+                        android:textSize="24sp"
+                        android:textStyle="bold"
+                        android:textColor="@android:color/white" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Быстрое управление режимом"
+                        android:textSize="14sp"
+                        android:textColor="#B3FFFFFF" />
+                </LinearLayout>
+
+                <!-- Переключатель темы в правом верхнем углу -->
+                <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Быстрое управление режимом"
-                    android:textSize="14sp"
-                    android:textColor="#B3FFFFFF" />
-            </LinearLayout>
+                    android:layout_alignParentEnd="true"
+                    android:layout_alignParentTop="true"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                    <TextView
+                        android:id="@+id/tv_theme_icon"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:text="☀️"
+                        android:textSize="28sp"
+                        android:gravity="center"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:background="@drawable/theme_icon_background" />
+                </LinearLayout>
+
+            </RelativeLayout>
         </androidx.cardview.widget.CardView>
 
-        <!-- Блок 2: Статус Shizuku (25% экрана) -->
+        <!-- Блок 2: Статус Shizuku (уменьшен в 2 раза - вес 0.5) -->
         <androidx.cardview.widget.CardView
             android:id="@+id/status_card"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="1"
+            android:layout_weight="0.5"
             app:cardCornerRadius="12dp"
             app:cardElevation="2dp"
             android:layout_marginBottom="8dp">
@@ -85,12 +112,12 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="Shizuku: ⏳ Проверка..."
-                    android:textSize="16sp"
+                    android:textSize="14sp"
                     android:textColor="?android:attr/textColorPrimary" />
             </LinearLayout>
         </androidx.cardview.widget.CardView>
 
-        <!-- Блок 3: Кнопки (25% экрана) -->
+        <!-- Блок 3: Кнопки -->
         <androidx.cardview.widget.CardView
             android:id="@+id/buttons_card"
             android:layout_width="match_parent"
@@ -134,12 +161,12 @@
             </LinearLayout>
         </androidx.cardview.widget.CardView>
 
-        <!-- Блок 4: Настройки (25% экрана) -->
+        <!-- Блок 4: Настройки (увеличен - вес 1.5) -->
         <androidx.cardview.widget.CardView
             android:id="@+id/settings_card"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="1"
+            android:layout_weight="1.5"
             app:cardCornerRadius="12dp"
             app:cardElevation="2dp"
             android:layout_marginBottom="0dp">
@@ -160,30 +187,7 @@
                     android:textColor="?android:attr/textColorPrimary"
                     android:layout_marginBottom="8dp" />
 
-                <!-- Тёмная тема -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:paddingVertical="4dp">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="Тёмная тема"
-                        android:textSize="14sp"
-                        android:textColor="?android:attr/textColorPrimary" />
-
-                    <com.google.android.material.switchmaterial.SwitchMaterial
-                        android:id="@+id/switch_theme"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:checked="false" />
-                </LinearLayout>
-
-                <!-- Bluetooth -->
+                <!-- Bluetooth: Spinner для выбора устройств (без чекбокса) -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -199,24 +203,14 @@
                         android:textSize="14sp"
                         android:textColor="?android:attr/textColorPrimary" />
 
-                    <com.google.android.material.switchmaterial.SwitchMaterial
-                        android:id="@+id/switch_bluetooth"
-                        android:layout_width="wrap_content"
+                    <Spinner
+                        android:id="@+id/spinner_bluetooth_devices"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:checked="false" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btn_select_bluetooth"
-                        android:layout_width="wrap_content"
-                        android:layout_height="36dp"
-                        android:text="🔍"
-                        android:textSize="14sp"
-                        android:paddingHorizontal="8dp"
-                        android:layout_marginStart="8dp"
-                        app:cornerRadius="8dp"
-                        app:backgroundTint="?attr/colorPrimary"
-                        android:textColor="?attr/colorOnPrimary"
-                        android:minWidth="40dp" />
+                        android:layout_weight="1.5"
+                        android:background="@drawable/spinner_background"
+                        android:padding="8dp"
+                        android:textSize="14sp" />
                 </LinearLayout>
 
                 <!-- Выбор приложения для запуска после раздачи -->
