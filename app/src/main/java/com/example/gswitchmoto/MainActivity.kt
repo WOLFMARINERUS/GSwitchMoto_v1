@@ -3,6 +3,7 @@ package com.example.gswitchmoto
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
 import android.content.res.Configuration
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -12,8 +13,11 @@ import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import android.view.View
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -33,6 +37,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnStop: Button
     private lateinit var tvStatus: TextView
     private lateinit var switchTheme: SwitchMaterial
+    private lateinit var spinnerApps: Spinner
 
     // Элементы заглушки
     private lateinit var overlayContainer: FrameLayout
@@ -48,6 +53,20 @@ class MainActivity : AppCompatActivity() {
     private var newProcessMethod: Method? = null
 
     private val handler = Handler(Looper.getMainLooper())
+    private val backgroundHandler = Handler(Looper.getMainLooper())
+
+    // Список приложений для Spinner
+    private lateinit var appList: MutableList<AppInfo>
+    private var selectedApp: AppInfo? = null
+
+    // SharedPreferences для сохранения выбранного приложения
+    private val PREFS_NAME = "GSwitchMotoPrefs"
+    private val KEY_SELECTED_APP = "selected_app_package"
+    private val KEY_SELECTED_APP_LABEL = "selected_app_label"
+
+    // Для управления запуском и сворачиванием приложения
+    private var appLaunchRunnable: Runnable? = null
+    private var appMinimizeRunnable: Runnable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -57,6 +76,7 @@ class MainActivity : AppCompatActivity() {
         btnStop = findViewById(R.id.btn_stop)
         tvStatus = findViewById(R.id.tv_status)
         switchTheme = findViewById(R.id.switch_theme)
+        spinnerApps = findViewById(R.id.spinner_apps)
 
         // Инициализация элементов заглушки
         overlayContainer = findViewById(R.id.overlay_container)
@@ -73,6 +93,10 @@ class MainActivity : AppCompatActivity() {
         checkShizukuPermission()
         checkAccessibilityService()
         startHotspotService()
+
+        // Загружаем список приложений
+        loadAppList()
+        loadSavedApp()
 
         btnStart.setOnClickListener {
             if (shizukuAvailable) {
@@ -101,6 +125,20 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "☀️ Светлая тема", Toast.LENGTH_SHORT).show()
             }
         }
+
+        spinnerApps.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (position > 0 && position < appList.size) {
+                    selectedApp = appList[position]
+                    saveSelectedApp(selectedApp!!.packageName, selectedApp!!.label)
+                    Log.d("GSwitchMoto", "Выбрано приложение: ${selectedApp!!.label}")
+                } else {
+                    selectedApp = null
+                    saveSelectedApp("", "")
+                }
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
     }
 
     // ==================== Управление заглушкой ====================
@@ -114,6 +152,206 @@ class MainActivity : AppCompatActivity() {
 
     private fun hideOverlay() {
         overlayContainer.visibility = View.GONE
+    }
+
+    // ==================== Список приложений ====================
+
+    data class AppInfo(val label: String, val packageName: String)
+
+    private fun loadAppList() {
+        appList = mutableListOf()
+        appList.add(AppInfo("-- Не запускать --", ""))
+
+        val pm = packageManager
+        val launchIntents = Intent(Intent.ACTION_MAIN, null).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+        }
+
+        val resolveInfoList: List<ResolveInfo> = pm.queryIntentActivities(launchIntents, 0)
+
+        val keywords = listOf("gps", "gnss")
+
+        for (resolveInfo in resolveInfoList) {
+            val activityInfo = resolveInfo.activityInfo
+            val packageName = activityInfo.packageName
+            val label = pm.getApplicationLabel(activityInfo.applicationInfo).toString().lowercase()
+
+            val containsKeyword = keywords.any { keyword ->
+                label.contains(keyword) || packageName.lowercase().contains(keyword)
+            }
+
+            if (containsKeyword) {
+                val displayLabel = pm.getApplicationLabel(activityInfo.applicationInfo).toString()
+                appList.add(AppInfo(displayLabel, packageName))
+            }
+        }
+
+        appList.sortBy { it.label }
+
+        if (appList.size == 1) {
+            appList.add(AppInfo("-- Приложения GPS/GNSS не найдены --", ""))
+        }
+
+        val adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_item,
+            appList.map { it.label }
+        )
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        spinnerApps.adapter = adapter
+    }
+
+    private fun saveSelectedApp(packageName: String, label: String) {
+        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        prefs.edit().apply {
+            putString(KEY_SELECTED_APP, packageName)
+            putString(KEY_SELECTED_APP_LABEL, label)
+            apply()
+        }
+        Log.d("GSwitchMoto", "💾 Сохранено приложение: $label ($packageName)")
+    }
+
+    private fun loadSavedApp() {
+        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        val savedPackage = prefs.getString(KEY_SELECTED_APP, "")
+        val savedLabel = prefs.getString(KEY_SELECTED_APP_LABEL, "")
+
+        if (!savedPackage.isNullOrEmpty()) {
+            for ((index, app) in appList.withIndex()) {
+                if (app.packageName == savedPackage) {
+                    spinnerApps.setSelection(index)
+                    selectedApp = app
+                    Log.d("GSwitchMoto", "📂 Загружено сохранённое приложение: ${app.label}")
+                    Toast.makeText(this, "📂 Загружено: ${app.label}", Toast.LENGTH_SHORT).show()
+                    return
+                }
+            }
+            Log.w("GSwitchMoto", "⚠️ Сохранённое приложение не найдено: $savedLabel")
+        } else {
+            Log.d("GSwitchMoto", "ℹ️ Нет сохранённого приложения")
+        }
+    }
+
+    /**
+     * Запускает выбранное приложение, затем сворачивает его через 2 секунды
+     */
+    private fun launchAndMinimizeApp() {
+        selectedApp?.let { app ->
+            if (app.packageName.isNotEmpty()) {
+                try {
+                    // Отменяем предыдущие задачи
+                    cancelAppTasks()
+
+                    // Запускаем приложение
+                    val intent = packageManager.getLaunchIntentForPackage(app.packageName)
+                    if (intent != null) {
+                        intent.addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK or
+                                    Intent.FLAG_ACTIVITY_NO_USER_ACTION or
+                                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        )
+                        startActivity(intent)
+                        Log.d("GSwitchMoto", "✅ Запущено приложение: ${app.label}")
+
+                        // Планируем сворачивание через 2 секунды
+                        appMinimizeRunnable = Runnable {
+                            minimizeApp(app.packageName)
+                        }
+                        backgroundHandler.postDelayed(appMinimizeRunnable!!, 2000)
+                    } else {
+                        Log.e("GSwitchMoto", "❌ Не удалось запустить приложение: ${app.label}")
+                    }
+                } catch (e: Exception) {
+                    Log.e("GSwitchMoto", "❌ Ошибка запуска приложения", e)
+                }
+            }
+        }
+    }
+
+    /**
+     * Сворачивает приложение (отправляет его в фон)
+     */
+    private fun minimizeApp(packageName: String) {
+        try {
+            // Метод 1: Через Shizuku - сворачиваем приложение
+            val minimizeCommand = "input keyevent KEYCODE_HOME"
+            runShellCommand(minimizeCommand)
+            Log.d("GSwitchMoto", "✅ Приложение свёрнуто через Home: $packageName")
+
+            // Дополнительно: отправляем приложение в фон через am
+            try {
+                val backgroundCommand = "am start -a android.intent.action.MAIN -c android.intent.category.HOME"
+                runShellCommand(backgroundCommand)
+                Log.d("GSwitchMoto", "✅ Приложение отправлено в фон: $packageName")
+            } catch (e: Exception) {
+                Log.w("GSwitchMoto", "Не удалось отправить приложение в фон", e)
+            }
+
+            // Метод 2: Альтернативный способ через ActivityManager
+            try {
+                val activityManager = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
+                activityManager.moveTaskToFront(activityManager.getRunningTasks(1).first().id, 0)
+            } catch (e: Exception) {
+                Log.w("GSwitchMoto", "Не удалось свернуть через ActivityManager", e)
+            }
+        } catch (e: Exception) {
+            Log.e("GSwitchMoto", "❌ Ошибка сворачивания приложения", e)
+        }
+    }
+
+    /**
+     * Отменяет все запланированные задачи для приложения
+     */
+    private fun cancelAppTasks() {
+        appLaunchRunnable?.let {
+            handler.removeCallbacks(it)
+            appLaunchRunnable = null
+        }
+        appMinimizeRunnable?.let {
+            backgroundHandler.removeCallbacks(it)
+            appMinimizeRunnable = null
+        }
+        Log.d("GSwitchMoto", "🔄 Отменены задачи приложения")
+    }
+
+    /**
+     * Завершает выбранное приложение
+     */
+    private fun killSelectedApp() {
+        // Отменяем запланированные задачи
+        cancelAppTasks()
+
+        selectedApp?.let { app ->
+            if (app.packageName.isNotEmpty()) {
+                try {
+                    // Метод 1: Через Shizuku (force-stop) - самый надёжный
+                    val killCommand = "am force-stop ${app.packageName}"
+                    if (runShellCommand(killCommand)) {
+                        Log.d("GSwitchMoto", "✅ Приложение завершено через Shizuku: ${app.label}")
+                        return
+                    }
+
+                    // Метод 2: Через стандартный API
+                    try {
+                        val activityManager = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
+                        activityManager.killBackgroundProcesses(app.packageName)
+                        Log.d("GSwitchMoto", "✅ Приложение завершено через ActivityManager: ${app.label}")
+                    } catch (e: Exception) {
+                        Log.e("GSwitchMoto", "❌ Ошибка завершения через ActivityManager", e)
+                    }
+
+                    // Метод 3: Через shell (альтернативный)
+                    try {
+                        val altCommand = "pkill -f ${app.packageName}"
+                        runShellCommand(altCommand)
+                    } catch (e: Exception) {
+                        // Игнорируем
+                    }
+                } catch (e: Exception) {
+                    Log.e("GSwitchMoto", "❌ Ошибка завершения приложения", e)
+                }
+            }
+        }
     }
 
     // ==================== Shizuku ====================
@@ -312,7 +550,6 @@ class MainActivity : AppCompatActivity() {
             service.performHotspotAction(action)
             Log.d("GSwitchMoto", "📡 Запрошено ${if (enable) "включение" else "выключение"} через Accessibility")
 
-            // Даём время на выполнение (3-5 секунд)
             Thread.sleep(5000)
             return true
         } catch (e: Exception) {
@@ -327,13 +564,11 @@ class MainActivity : AppCompatActivity() {
         try {
             Log.d("GSwitchMoto", "🔄 Управление точкой доступа, enable=$enable")
 
-            // Метод 1: Через Accessibility (самый надёжный)
             if (toggleHotspotViaAccessibility(enable)) {
                 Log.d("GSwitchMoto", "✅ Accessibility сработал")
                 return true
             }
 
-            // Метод 2: service call (из логов)
             if (enable) {
                 val commands = listOf(
                     "service call wifi 47 i32 0 s16 \"GSwitchMoto\"",
@@ -375,13 +610,11 @@ class MainActivity : AppCompatActivity() {
     // ==================== Основные режимы ====================
 
     private fun enableMode() {
-        // Выполняем в фоновом потоке
         Thread {
             try {
                 var success = true
                 var statusMessage = ""
 
-                // 1. Выключаем Wi-Fi
                 val wifiDisabled = runShellCommand("svc wifi disable")
                 if (!wifiDisabled) {
                     success = false
@@ -389,7 +622,6 @@ class MainActivity : AppCompatActivity() {
                     Log.e("GSwitchMoto", "❌ Не удалось выключить Wi-Fi")
                 }
 
-                // 2. Включаем GPS
                 val gpsEnabled = runShellCommand("settings put secure location_mode 3")
                 if (!gpsEnabled) {
                     success = false
@@ -397,7 +629,6 @@ class MainActivity : AppCompatActivity() {
                     Log.e("GSwitchMoto", "❌ Не удалось включить GPS")
                 }
 
-                // 3. Включаем точку доступа
                 val hotspotEnabled = toggleHotspot(true)
                 if (!hotspotEnabled) {
                     success = false
@@ -405,7 +636,19 @@ class MainActivity : AppCompatActivity() {
                     Log.e("GSwitchMoto", "❌ Не удалось включить точку доступа")
                 }
 
-                // Обновляем UI в основном потоке
+                // Запуск выбранного приложения через 3 секунды, затем сворачивание через 2 секунды
+                if (hotspotEnabled && selectedApp != null && selectedApp!!.packageName.isNotEmpty()) {
+                    // Отменяем предыдущие задачи
+                    cancelAppTasks()
+
+                    // Планируем запуск через 3 секунды
+                    appLaunchRunnable = Runnable {
+                        launchAndMinimizeApp()
+                    }
+                    handler.postDelayed(appLaunchRunnable!!, 3000)
+                    Log.d("GSwitchMoto", "⏳ Запланирован запуск приложения через 3 секунды")
+                }
+
                 handler.post {
                     hideOverlay()
                     if (success) {
@@ -432,7 +675,19 @@ class MainActivity : AppCompatActivity() {
                 var success = true
                 var statusMessage = ""
 
-                // 1. Включаем Wi-Fi
+                // 1. Отменяем все запланированные задачи для приложения
+                cancelAppTasks()
+
+                // 2. Завершаем выбранное приложение ДО выключения режима
+                if (selectedApp != null && selectedApp!!.packageName.isNotEmpty()) {
+                    runOnUiThread {
+                        killSelectedApp()
+                        Toast.makeText(this, "🛑 Приложение завершено", Toast.LENGTH_SHORT).show()
+                    }
+                    // Даём время на завершение
+                    Thread.sleep(500)
+                }
+
                 val wifiEnabled = runShellCommand("svc wifi enable")
                 if (!wifiEnabled) {
                     success = false
@@ -440,7 +695,6 @@ class MainActivity : AppCompatActivity() {
                     Log.e("GSwitchMoto", "❌ Не удалось включить Wi-Fi")
                 }
 
-                // 2. Выключаем GPS
                 val gpsDisabled = runShellCommand("settings put secure location_mode 0")
                 if (!gpsDisabled) {
                     success = false
@@ -448,7 +702,6 @@ class MainActivity : AppCompatActivity() {
                     Log.e("GSwitchMoto", "❌ Не удалось выключить GPS")
                 }
 
-                // 3. Выключаем точку доступа
                 val hotspotDisabled = toggleHotspot(false)
                 if (!hotspotDisabled) {
                     success = false
@@ -474,5 +727,11 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }.start()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        // Отменяем все задачи при уничтожении Activity
+        cancelAppTasks()
     }
 }
