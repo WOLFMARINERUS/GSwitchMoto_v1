@@ -268,30 +268,17 @@ class MainActivity : AppCompatActivity() {
                     )
                     Log.d("GSwitchMoto", "Выбрано Bluetooth устройство: ${selectedBluetoothDevice!!.name}")
 
-                    if (isDeviceConnected(selectedBluetoothDevice!!.address)) {
-                        Toast.makeText(this@MainActivity, "✅ Устройство уже подключено", Toast.LENGTH_SHORT).show()
-                        if (shizukuAvailable) {
-                            showGlobalOverlay("Включение режима", "Bluetooth подключен, включаем GPS и точку доступа...")
-                            enableMode()
-                        }
-                    }
+                    // Только уведомление о выборе, без автоматического запуска
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Выбрано: ${selectedBluetoothDevice!!.name}",
+                        Toast.LENGTH_SHORT
+                    ).show()
+
                 } else {
                     selectedBluetoothDevice = null
                     saveSelectedBluetoothDevice("", "")
-                }
-            }
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
-        }
-
-        spinnerApps.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                if (position > 0 && position < appList.size) {
-                    selectedApp = appList[position]
-                    saveSelectedApp(selectedApp!!.packageName, selectedApp!!.label)
-                    Log.d("GSwitchMoto", "Выбрано приложение: ${selectedApp!!.label}")
-                } else {
-                    selectedApp = null
-                    saveSelectedApp("", "")
+                    Toast.makeText(this@MainActivity, "Устройство не выбрано", Toast.LENGTH_SHORT).show()
                 }
             }
             override fun onNothingSelected(parent: AdapterView<*>?) {}
@@ -907,15 +894,12 @@ class MainActivity : AppCompatActivity() {
                     selectedBluetoothDevice = device
                     Log.d("GSwitchMoto", "📂 Загружено сохранённое Bluetooth устройство: ${device.name}")
 
-                    if (isDeviceConnected(device.address)) {
-                        Toast.makeText(this, "📂 Загружено: ${device.name} (подключено)", Toast.LENGTH_SHORT).show()
-                        if (shizukuAvailable) {
-                            showGlobalOverlay("Включение режима", "Bluetooth подключен, включаем GPS и точку доступа...")
-                            enableMode()
-                        }
-                    } else {
-                        Toast.makeText(this, "📂 Загружено: ${device.name}", Toast.LENGTH_SHORT).show()
-                    }
+                    // Только уведомление о загрузке, без автоматического запуска
+                    Toast.makeText(
+                        this,
+                        "📂 Загружено: ${device.name}",
+                        Toast.LENGTH_SHORT
+                    ).show()
                     return
                 }
             }
