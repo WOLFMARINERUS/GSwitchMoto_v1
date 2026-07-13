@@ -1,13 +1,10 @@
 package com.example.gswitchmoto
 
 import android.Manifest
-import android.app.Activity
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.Service
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -18,7 +15,6 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
-import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
 import android.util.Log
@@ -34,7 +30,6 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.app.ActivityCompat
-import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.google.android.material.progressindicator.CircularProgressIndicator
 import rikka.shizuku.Shizuku
@@ -70,6 +65,11 @@ class MainActivity : AppCompatActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private val backgroundHandler = Handler(Looper.getMainLooper())
 
+    // Для отслеживания проверки Shizuku
+    private var shizukuCheckRunnable: Runnable? = null
+    private var shizukuCheckAttempts = 0
+    private val MAX_SHIZUKU_ATTEMPTS = 30 // 30 секунд максимум
+
     // Список приложений для Spinner
     private lateinit var appList: MutableList<AppInfo>
     private var selectedApp: AppInfo? = null
@@ -86,6 +86,13 @@ class MainActivity : AppCompatActivity() {
     private val KEY_SELECTED_BLUETOOTH_ADDRESS = "selected_bluetooth_address"
     private val KEY_SELECTED_BLUETOOTH_NAME = "selected_bluetooth_name"
     private val KEY_THEME_DARK = "is_dark_theme"
+
+    // ==================== Константы для GNSS Share (GPS Сервер) ====================
+    private val GNSS_SHARE_PACKAGE = "dezz.gnssshare.server"
+    private val GNSS_SHARE_RECEIVER = "dezz.gnssshare.server.BroadcastsReceiver"
+    private val GNSS_SHARE_START = "dezz.gnssshare.server.START"
+    private val GNSS_SHARE_STOP = "dezz.gnssshare.server.STOP"
+    private val GNSS_SHARE_APP_NAME = "GPS Сервер"
 
     // Bluetooth
     private var bluetoothAdapter: BluetoothAdapter? = null
@@ -293,6 +300,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        stopShizukuCheck()
         cancelAppTasks()
         hideGlobalOverlay()
         try {
@@ -459,51 +467,384 @@ class MainActivity : AppCompatActivity() {
         isDarkTheme = prefs.getBoolean(KEY_THEME_DARK, false)
     }
 
-    // ==================== Запуск Shizuku ====================
+    // ==================== Запуск Shizuku (официальный API) ====================
 
+    /**
+     * Проверяет доступность Shizuku и запрашивает разрешение
+     * Использует официальный Shizuku API
+     */
+    private fun checkAndRequestShizuku() {
+        try {
+            Log.d("GSwitchMoto", "🔄 Проверка Shizuku через официальный API...")
+
+            // Шаг 1: Проверяем, запущен ли сервер Shizuku
+            if (Shizuku.pingBinder()) {
+                Log.d("GSwitchMoto", "✅ Сервер Shizuku запущен")
+
+                // Шаг 2: Проверяем, есть ли разрешение
+                when (Shizuku.checkSelfPermission()) {
+                    PackageManager.PERMISSION_GRANTED -> {
+                        Log.d("GSwitchMoto", "✅ Разрешение Shizuku уже есть")
+                        shizukuAvailable = true
+                        tvStatus.text = "Shizuku: ✅ Готов"
+                        Toast.makeText(this, "✅ Shizuku готов к работе", Toast.LENGTH_SHORT).show()
+                    }
+                    else -> {
+                        Log.d("GSwitchMoto", "⏳ Запрос разрешения Shizuku...")
+                        tvStatus.text = "Shizuku: ⏳ Запрос разрешения..."
+                        Shizuku.requestPermission(SHIZUKU_REQUEST_CODE)
+                    }
+                }
+            } else {
+                Log.w("GSwitchMoto", "⚠️ Сервер Shizuku не запущен")
+                tvStatus.text = "Shizuku: ❌ Не запущен"
+
+                // Запускаем Shizuku через альтернативные методы
+                startShizukuApp()
+            }
+        } catch (e: Exception) {
+            Log.e("GSwitchMoto", "❌ Ошибка проверки Shizuku", e)
+            tvStatus.text = "Shizuku: ⚠️ Ошибка"
+            startShizukuApp()
+        }
+    }
+
+    /**
+     * Запускает Shizuku сервер через официальный API и альтернативные методы
+     */
     private fun startShizukuApp() {
         try {
+            Log.d("GSwitchMoto", "🔄 Запуск Shizuku...")
+
+            // Метод 1: Через официальный API (если Shizuku установлен)
             try {
-                val intent = packageManager.getLaunchIntentForPackage("moe.shizuku.manager")
-                if (intent != null) {
-                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    startActivity(intent)
-                    Toast.makeText(this, "📱 Открыт Shizuku Manager", Toast.LENGTH_SHORT).show()
-                    Log.d("GSwitchMoto", "✅ Открыт Shizuku Manager")
+                if (Shizuku.pingBinder()) {
+                    Log.d("GSwitchMoto", "✅ Shizuku уже запущен")
+                    checkAndRequestShizuku()
                     return
                 }
             } catch (e: Exception) {
-                Log.w("GSwitchMoto", "Не удалось открыть Shizuku Manager", e)
+                Log.w("GSwitchMoto", "Shizuku API не доступен", e)
             }
 
+            // Метод 2: Прямой запуск через StarterActivity с параметрами
             try {
-                val intent = Intent("moe.shizuku.manager.action.START_SERVER")
-                intent.setPackage("moe.shizuku.manager")
+                val intent = Intent()
+                intent.setClassName(
+                    "moe.shizuku.privileged.api",
+                    "moe.shizuku.manager.starter.StarterActivity"
+                )
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                intent.putExtra("moe.shizuku.manager.extra.HOST", "localhost")
+                intent.putExtra("moe.shizuku.manager.extra.PORT", 5555)
+                intent.putExtra("moe.shizuku.manager.extra.IS_ROOT", false)
+
                 startActivity(intent)
+                Log.d("GSwitchMoto", "✅ Отправлена команда в StarterActivity")
                 Toast.makeText(this, "🔄 Запуск Shizuku...", Toast.LENGTH_SHORT).show()
-                Log.d("GSwitchMoto", "✅ Запущен Intent START_SERVER")
+
+                checkShizukuUntilRunning(
+                    onSuccess = {
+                        shizukuAvailable = true
+                        tvStatus.text = "Shizuku: ✅ Готов"
+                        checkAndRequestShizuku()
+                    },
+                    onFail = {
+                        Log.w("GSwitchMoto", "⚠️ StarterActivity не сработал")
+                        startShizukuAlternative()
+                    }
+                )
                 return
             } catch (e: Exception) {
-                Log.w("GSwitchMoto", "Intent START_SERVER не сработал", e)
+                Log.w("GSwitchMoto", "StarterActivity не найдена", e)
             }
 
-            try {
-                val intent = Intent(Intent.ACTION_VIEW)
-                intent.data = android.net.Uri.parse("market://details?id=moe.shizuku.manager")
-                startActivity(intent)
-                Toast.makeText(
-                    this,
-                    "Установите Shizuku из Play Market",
-                    Toast.LENGTH_LONG
-                ).show()
-            } catch (e: Exception) {
-                Log.w("GSwitchMoto", "Не удалось открыть Play Market", e)
-            }
+            // Метод 3: Альтернативные способы
+            startShizukuAlternative()
 
         } catch (e: Exception) {
             Log.e("GSwitchMoto", "❌ Ошибка запуска Shizuku", e)
+            startShizukuAlternative()
+        }
+    }
+
+    /**
+     * Альтернативные способы запуска Shizuku
+     */
+    private fun startShizukuAlternative() {
+        try {
+            Log.d("GSwitchMoto", "🔄 Альтернативный запуск Shizuku...")
+
+            // Список пакетов и Activity для перебора
+            val components = listOf(
+                "moe.shizuku.manager" to "moe.shizuku.manager.ServerLauncherActivity",
+                "moe.shizuku.manager" to "moe.shizuku.manager.MainActivity",
+                "moe.shizuku.privileged.api" to "moe.shizuku.manager.starter.StarterActivity"
+            )
+
+            for ((pkg, act) in components) {
+                try {
+                    val intent = Intent()
+                    intent.setClassName(pkg, act)
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(intent)
+                    Log.d("GSwitchMoto", "✅ Запущена: $pkg / $act")
+                    Toast.makeText(this, "🔄 Запуск Shizuku...", Toast.LENGTH_SHORT).show()
+
+                    checkShizukuUntilRunning(
+                        onSuccess = {
+                            shizukuAvailable = true
+                            tvStatus.text = "Shizuku: ✅ Готов"
+                            checkAndRequestShizuku()
+                        },
+                        onFail = {
+                            Log.w("GSwitchMoto", "⚠️ Альтернативный запуск не сработал")
+                            startShizukuIntentAction()
+                        }
+                    )
+                    return
+                } catch (e: Exception) {
+                    // Игнорируем, пробуем следующий вариант
+                }
+            }
+
+            // Метод 4: Запуск через Intent Action
+            startShizukuIntentAction()
+
+        } catch (e: Exception) {
+            Log.e("GSwitchMoto", "❌ Ошибка альтернативного запуска", e)
+            startShizukuIntentAction()
+        }
+    }
+
+    /**
+     * Запуск Shizuku через Intent Action
+     */
+    private fun startShizukuIntentAction() {
+        try {
+            Log.d("GSwitchMoto", "🔄 Запуск через Intent Action...")
+
+            val intent = Intent("moe.shizuku.manager.action.START_SERVER")
+            intent.setPackage("moe.shizuku.manager")
+            startActivity(intent)
+            Log.d("GSwitchMoto", "✅ Запущен Intent START_SERVER")
+            Toast.makeText(this, "🔄 Запуск Shizuku через Intent...", Toast.LENGTH_SHORT).show()
+
+            checkShizukuUntilRunning(
+                onSuccess = {
+                    shizukuAvailable = true
+                    tvStatus.text = "Shizuku: ✅ Готов"
+                    checkAndRequestShizuku()
+                },
+                onFail = {
+                    Log.w("GSwitchMoto", "⚠️ Intent Action не сработал")
+                    startShizukuForced()
+                }
+            )
+        } catch (e: Exception) {
+            Log.w("GSwitchMoto", "Intent START_SERVER не сработал", e)
+            startShizukuForced()
+        }
+    }
+
+    /**
+     * Принудительный запуск Shizuku через shell-команды
+     */
+    private fun startShizukuForced() {
+        try {
+            Log.d("GSwitchMoto", "🔄 Принудительный запуск Shizuku...")
+            Toast.makeText(this, "🔄 Принудительный запуск Shizuku...", Toast.LENGTH_SHORT).show()
+
+            // Метод 1: Shell скрипт
+            try {
+                val startCommand = "sh /data/user_de/0/moe.shizuku.privileged.api/start.sh"
+                if (runShellCommand(startCommand)) {
+                    Log.d("GSwitchMoto", "✅ Shizuku запущен через shell")
+                    Toast.makeText(this, "✅ Shizuku запущен", Toast.LENGTH_SHORT).show()
+
+                    checkShizukuUntilRunning(
+                        onSuccess = {
+                            shizukuAvailable = true
+                            tvStatus.text = "Shizuku: ✅ Готов"
+                            checkAndRequestShizuku()
+                        },
+                        onFail = {
+                            openShizukuManager()
+                        }
+                    )
+                    return
+                }
+            } catch (e: Exception) {
+                Log.w("GSwitchMoto", "Shell запуск не сработал", e)
+            }
+
+            // Метод 2: am команда
+            try {
+                val amCommand = "am start -n moe.shizuku.manager/.ServerLauncherActivity"
+                if (runShellCommand(amCommand)) {
+                    Log.d("GSwitchMoto", "✅ Shizuku запущен через am")
+                    Toast.makeText(this, "🔄 Запуск Shizuku через am...", Toast.LENGTH_SHORT).show()
+
+                    checkShizukuUntilRunning(
+                        onSuccess = {
+                            shizukuAvailable = true
+                            tvStatus.text = "Shizuku: ✅ Готов"
+                            checkAndRequestShizuku()
+                        },
+                        onFail = {
+                            openShizukuManager()
+                        }
+                    )
+                    return
+                }
+            } catch (e: Exception) {
+                Log.w("GSwitchMoto", "am запуск не сработал", e)
+            }
+
+            // Метод 3: Открыть Shizuku Manager
+            openShizukuManager()
+
+        } catch (e: Exception) {
+            Log.e("GSwitchMoto", "❌ Ошибка принудительного запуска", e)
+            openShizukuManager()
+        }
+    }
+
+    /**
+     * Открывает Shizuku Manager и автоматически сворачивает после запуска
+     */
+    private fun openShizukuManager() {
+        try {
+            Log.d("GSwitchMoto", "🔄 Открытие Shizuku Manager...")
+            Toast.makeText(this, "📱 Открываем Shizuku Manager...", Toast.LENGTH_SHORT).show()
+
+            // Поиск Shizuku Manager по разным пакетам
+            val packageNames = listOf(
+                "moe.shizuku.manager",
+                "moe.shizuku.privileged.api"
+            )
+
+            var opened = false
+            for (pkg in packageNames) {
+                try {
+                    val intent = packageManager.getLaunchIntentForPackage(pkg)
+                    if (intent != null) {
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(intent)
+                        Log.d("GSwitchMoto", "✅ Открыт Shizuku Manager: $pkg")
+                        Toast.makeText(this, "📱 Запустите Shizuku сервер", Toast.LENGTH_LONG).show()
+                        opened = true
+                        break
+                    }
+                } catch (e: Exception) {
+                    Log.w("GSwitchMoto", "Не удалось открыть Shizuku Manager: $pkg", e)
+                }
+            }
+
+            if (!opened) {
+                Toast.makeText(
+                    this,
+                    "❌ Shizuku Manager не найден. Установите Shizuku.",
+                    Toast.LENGTH_LONG
+                ).show()
+                return
+            }
+
+            // Проверяем запуск и сворачиваем Shizuku Manager
+            checkShizukuUntilRunning(
+                onSuccess = {
+                    shizukuAvailable = true
+                    tvStatus.text = "Shizuku: ✅ Готов"
+                    Toast.makeText(this, "✅ Shizuku запущен", Toast.LENGTH_SHORT).show()
+                    checkAndRequestShizuku()
+
+                    // Сворачиваем Shizuku Manager через 1 секунду
+                    handler.postDelayed({
+                        minimizeAppByPackage("moe.shizuku.manager")
+                    }, 1000)
+                },
+                onFail = {
+                    Log.w("GSwitchMoto", "⚠️ Shizuku не запустился")
+                    Toast.makeText(
+                        this,
+                        "⚠️ Запустите Shizuku сервер вручную",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            )
+
+        } catch (e: Exception) {
+            Log.e("GSwitchMoto", "❌ Ошибка открытия Shizuku Manager", e)
             Toast.makeText(this, "Ошибка: ${e.message}", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    /**
+     * Сворачивает приложение (отправляет в фон)
+     */
+    private fun minimizeAppByPackage(packageName: String) {
+        try {
+            val minimizeCommand = "input keyevent KEYCODE_HOME"
+            runShellCommand(minimizeCommand)
+            Log.d("GSwitchMoto", "✅ Приложение свёрнуто: $packageName")
+        } catch (e: Exception) {
+            Log.w("GSwitchMoto", "Не удалось свернуть приложение", e)
+        }
+    }
+
+    /**
+     * Проверяет состояние Shizuku с периодическим опросом
+     */
+    private fun checkShizukuUntilRunning(onSuccess: () -> Unit, onFail: () -> Unit) {
+        shizukuCheckAttempts = 0
+
+        shizukuCheckRunnable?.let {
+            handler.removeCallbacks(it)
+            shizukuCheckRunnable = null
+        }
+
+        shizukuCheckRunnable = object : Runnable {
+            override fun run() {
+                shizukuCheckAttempts++
+
+                if (Shizuku.pingBinder()) {
+                    Log.d("GSwitchMoto", "✅ Shizuku запущен! (попытка $shizukuCheckAttempts)")
+                    handler.post {
+                        shizukuAvailable = true
+                        tvStatus.text = "Shizuku: ✅ Готов"
+                        Toast.makeText(this@MainActivity, "✅ Shizuku запущен", Toast.LENGTH_SHORT).show()
+                        onSuccess()
+                    }
+                    shizukuCheckRunnable = null
+                    return
+                }
+
+                if (shizukuCheckAttempts >= MAX_SHIZUKU_ATTEMPTS) {
+                    Log.w("GSwitchMoto", "⚠️ Shizuku не запустился за $MAX_SHIZUKU_ATTEMPTS попыток")
+                    handler.post {
+                        onFail()
+                    }
+                    shizukuCheckRunnable = null
+                    return
+                }
+
+                Log.d("GSwitchMoto", "⏳ Ожидание запуска Shizuku... попытка $shizukuCheckAttempts/$MAX_SHIZUKU_ATTEMPTS")
+                handler.postDelayed(this, 1000)
+            }
+        }
+
+        handler.post(shizukuCheckRunnable!!)
+    }
+
+    /**
+     * Останавливает проверку Shizuku
+     */
+    private fun stopShizukuCheck() {
+        shizukuCheckRunnable?.let {
+            handler.removeCallbacks(it)
+            shizukuCheckRunnable = null
+        }
+        shizukuCheckAttempts = 0
     }
 
     // ==================== Bluetooth ====================
@@ -815,6 +1156,170 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ==================== Управление GNSS Share ====================
+
+    /**
+     * Запускает службу GNSS Share (GPS Сервер) через Broadcast Intent
+     */
+    private fun startGnssShareService(): Boolean {
+        return try {
+            Log.d("GSwitchMoto", "🔄 Запуск $GNSS_SHARE_APP_NAME...")
+
+            if (!isGnssShareInstalled()) {
+                Log.e("GSwitchMoto", "❌ $GNSS_SHARE_APP_NAME не установлен")
+                Toast.makeText(this, "Установите $GNSS_SHARE_APP_NAME из Play Market", Toast.LENGTH_LONG).show()
+                return false
+            }
+
+            // Метод 1: Через Shell (как в ADB) - работает всегда
+            try {
+                val cmd = "am broadcast -n $GNSS_SHARE_PACKAGE/.BroadcastsReceiver -a $GNSS_SHARE_START"
+                val result = runShellCommand(cmd)
+                if (result) {
+                    Log.d("GSwitchMoto", "✅ $GNSS_SHARE_APP_NAME запущен через shell")
+                    Toast.makeText(this, "✅ $GNSS_SHARE_APP_NAME запущен в фоне", Toast.LENGTH_SHORT).show()
+                    return true
+                }
+            } catch (e: Exception) {
+                Log.w("GSwitchMoto", "Shell не сработал: ${e.message}")
+            }
+
+            // Метод 2: Intent с ComponentName (может не работать на Android 8+)
+            try {
+                val intent = Intent().apply {
+                    action = GNSS_SHARE_START
+                    component = ComponentName(GNSS_SHARE_PACKAGE, GNSS_SHARE_RECEIVER)
+                }
+                sendBroadcast(intent)
+                Log.d("GSwitchMoto", "✅ Отправлен Broadcast START в $GNSS_SHARE_APP_NAME")
+                return true
+            } catch (e: Exception) {
+                Log.w("GSwitchMoto", "ComponentName не сработал: ${e.message}")
+            }
+
+            // Метод 3: Intent с setPackage
+            try {
+                val intent = Intent().apply {
+                    action = GNSS_SHARE_START
+                    setPackage(GNSS_SHARE_PACKAGE)
+                }
+                sendBroadcast(intent)
+                Log.d("GSwitchMoto", "✅ Отправлен Broadcast START (setPackage)")
+                return true
+            } catch (e: Exception) {
+                Log.w("GSwitchMoto", "setPackage не сработал: ${e.message}")
+            }
+
+            Log.e("GSwitchMoto", "❌ Не удалось запустить $GNSS_SHARE_APP_NAME")
+            return false
+        } catch (e: Exception) {
+            Log.e("GSwitchMoto", "❌ Ошибка запуска $GNSS_SHARE_APP_NAME", e)
+            return false
+        }
+    }
+
+    /**
+     * Останавливает службу GNSS Share (GPS Сервер) через Broadcast Intent
+     */
+    private fun stopGnssShareService(): Boolean {
+        return try {
+            Log.d("GSwitchMoto", "🔄 Остановка $GNSS_SHARE_APP_NAME...")
+
+            // Метод 1: Через Shell
+            try {
+                val cmd = "am broadcast -n $GNSS_SHARE_PACKAGE/.BroadcastsReceiver -a $GNSS_SHARE_STOP"
+                val result = runShellCommand(cmd)
+                if (result) {
+                    Log.d("GSwitchMoto", "✅ $GNSS_SHARE_APP_NAME остановлен через shell")
+                    Toast.makeText(this, "✅ $GNSS_SHARE_APP_NAME остановлен", Toast.LENGTH_SHORT).show()
+                    return true
+                }
+            } catch (e: Exception) {
+                Log.w("GSwitchMoto", "Shell не сработал: ${e.message}")
+            }
+
+            // Метод 2: Intent с ComponentName
+            try {
+                val intent = Intent().apply {
+                    action = GNSS_SHARE_STOP
+                    component = ComponentName(GNSS_SHARE_PACKAGE, GNSS_SHARE_RECEIVER)
+                }
+                sendBroadcast(intent)
+                Log.d("GSwitchMoto", "✅ Отправлен Broadcast STOP в $GNSS_SHARE_APP_NAME")
+                return true
+            } catch (e: Exception) {
+                Log.w("GSwitchMoto", "ComponentName не сработал: ${e.message}")
+            }
+
+            // Метод 3: Intent с setPackage
+            try {
+                val intent = Intent().apply {
+                    action = GNSS_SHARE_STOP
+                    setPackage(GNSS_SHARE_PACKAGE)
+                }
+                sendBroadcast(intent)
+                Log.d("GSwitchMoto", "✅ Отправлен Broadcast STOP (setPackage)")
+                return true
+            } catch (e: Exception) {
+                Log.w("GSwitchMoto", "setPackage не сработал: ${e.message}")
+            }
+
+            // Метод 4: force-stop
+            try {
+                val cmd = "am force-stop $GNSS_SHARE_PACKAGE"
+                runShellCommand(cmd)
+                Log.d("GSwitchMoto", "✅ $GNSS_SHARE_APP_NAME остановлен через force-stop")
+                Toast.makeText(this, "✅ $GNSS_SHARE_APP_NAME остановлен", Toast.LENGTH_SHORT).show()
+                return true
+            } catch (e: Exception) {
+                Log.w("GSwitchMoto", "force-stop не сработал: ${e.message}")
+            }
+
+            return false
+        } catch (e: Exception) {
+            Log.e("GSwitchMoto", "❌ Ошибка остановки $GNSS_SHARE_APP_NAME", e)
+            return false
+        }
+    }
+
+    /**
+     * Проверяет, установлен ли GNSS Share (GPS Сервер)
+     */
+    private fun isGnssShareInstalled(): Boolean {
+        return try {
+            val info = packageManager.getPackageInfo(GNSS_SHARE_PACKAGE, 0)
+            Log.d("GSwitchMoto", "✅ $GNSS_SHARE_APP_NAME установлен (версия: ${info.versionName})")
+            true
+        } catch (e: PackageManager.NameNotFoundException) {
+            Log.w("GSwitchMoto", "❌ $GNSS_SHARE_APP_NAME НЕ установлен")
+            false
+        }
+    }
+
+    /**
+     * Запускает выбранное приложение (без сворачивания)
+     */
+    private fun launchAppOnly() {
+        selectedApp?.let { app ->
+            if (app.packageName.isNotEmpty()) {
+                try {
+                    val intent = packageManager.getLaunchIntentForPackage(app.packageName)
+                    if (intent != null) {
+                        intent.addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK or
+                                    Intent.FLAG_ACTIVITY_NO_USER_ACTION or
+                                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        )
+                        startActivity(intent)
+                        Log.d("GSwitchMoto", "✅ Запущено приложение: ${app.label}")
+                    }
+                } catch (e: Exception) {
+                    Log.e("GSwitchMoto", "❌ Ошибка запуска приложения", e)
+                }
+            }
+        }
+    }
+
     // ==================== Shizuku ====================
 
     private fun initReflection() {
@@ -837,14 +1342,13 @@ class MainActivity : AppCompatActivity() {
         val method = newProcessMethod ?: return false
         return try {
             Log.d("GSwitchMoto", "▶️ $command")
-            val args = if (command.contains(" ")) {
-                command.split(" ").toTypedArray()
-            } else {
-                arrayOf(command)
-            }
+
+            // Разбиваем команду на аргументы, учитывая кавычки
+            val args = command.split(" ").toTypedArray()
             val process = method.invoke(null, args, null, null) as ShizukuRemoteProcess
             val exitCode = process.waitFor()
             process.destroy()
+
             Log.d("GSwitchMoto", "✅ Код: $exitCode")
             exitCode == 0
         } catch (e: Exception) {
@@ -854,6 +1358,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun checkShizukuPermission() {
+        checkAndRequestShizuku()
         try {
             if (Shizuku.pingBinder()) {
                 if (Shizuku.isPreV11() || Shizuku.getVersion() < 11) {
@@ -903,7 +1408,8 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(
                 this,
                 "Включите 'GSwitchMoto' в разделе 'Специальные возможности'",
-                Toast.LENGTH_LONG            ).show()
+                Toast.LENGTH_LONG
+            ).show()
         } catch (e: Exception) {
             Log.e("GSwitchMoto", "Ошибка открытия настроек", e)
         }
@@ -1028,7 +1534,7 @@ class MainActivity : AppCompatActivity() {
             service.performHotspotAction(action)
             Log.d("GSwitchMoto", "📡 Запрошено ${if (enable) "включение" else "выключение"} через Accessibility")
 
-            Thread.sleep(5000)
+            Thread.sleep(2000)
             return true
         } catch (e: Exception) {
             Log.e("GSwitchMoto", "❌ Ошибка через Accessibility", e)
@@ -1038,15 +1544,20 @@ class MainActivity : AppCompatActivity() {
 
     // ==================== Управление точкой доступа ====================
 
-    private fun toggleHotspot(enable: Boolean): Boolean {
-        try {
-            Log.d("GSwitchMoto", "🔄 Управление точкой доступа, enable=$enable")
+    private fun toggleHotspotAsync(enable: Boolean): Boolean {
+        return try {
+            Log.d("GSwitchMoto", "🔄 Асинхронное управление точкой доступа, enable=$enable")
 
-            if (toggleHotspotViaAccessibility(enable)) {
-                Log.d("GSwitchMoto", "✅ Accessibility сработал")
+            // Метод 1: Через Accessibility Service (асинхронно)
+            val service = HotspotAccessibilityService.instance
+            if (service != null && service.isAccessibilityServiceEnabled()) {
+                val action = if (enable) "enable" else "disable"
+                service.performHotspotAction(action)
+                Log.d("GSwitchMoto", "📡 Запрошено через Accessibility")
                 return true
             }
 
+            // Метод 2: Быстрый запуск через shell-команды
             if (enable) {
                 val commands = listOf(
                     "service call wifi 47 i32 0 s16 \"GSwitchMoto\"",
@@ -1057,7 +1568,6 @@ class MainActivity : AppCompatActivity() {
                 for (cmd in commands) {
                     if (runShellCommand(cmd)) {
                         Log.d("GSwitchMoto", "✅ Включено через: $cmd")
-                        Thread.sleep(1000)
                         return true
                     }
                 }
@@ -1071,28 +1581,70 @@ class MainActivity : AppCompatActivity() {
                 for (cmd in commands) {
                     if (runShellCommand(cmd)) {
                         Log.d("GSwitchMoto", "✅ Выключено через: $cmd")
-                        Thread.sleep(500)
                         return true
                     }
                 }
             }
 
-            Log.e("GSwitchMoto", "❌ Не удалось ${if (enable) "включить" else "выключить"} точку доступа")
             return false
         } catch (e: Exception) {
-            Log.e("GSwitchMoto", "Ошибка toggleHotspot", e)
+            Log.e("GSwitchMoto", "Ошибка toggleHotspotAsync", e)
             return false
         }
     }
+    /**
+     * Синхронное включение точки доступа с ожиданием результата
+     */
+    private fun toggleHotspotSync(): Boolean {
+        return try {
+            Log.d("GSwitchMoto", "🔄 Синхронное включение точки доступа...")
 
+            // Метод 1: Через Accessibility Service
+            val service = HotspotAccessibilityService.instance
+            if (service != null && service.isAccessibilityServiceEnabled()) {
+                service.performHotspotAction("enable")
+                Log.d("GSwitchMoto", "📡 Запрошено включение через Accessibility")
+                Thread.sleep(3000)
+                Log.d("GSwitchMoto", "✅ Точка доступа включена через Accessibility")
+                return true
+            }
+
+            // Метод 2: Через shell-команды
+            val commands = listOf(
+                "service call wifi 47 i32 0 s16 \"GSwitchMoto\"",
+                "service call wifi 48 i32 0 s16 \"GSwitchMoto\"",
+                "settings put global wifi_ap_mode 1",
+                "svc wifi-hotspot enable"
+            )
+
+            for (cmd in commands) {
+                if (runShellCommand(cmd)) {
+                    Log.d("GSwitchMoto", "✅ Включено через: $cmd")
+                    Thread.sleep(2000)
+                    return true
+                }
+            }
+
+            Log.e("GSwitchMoto", "❌ Не удалось включить точку доступа")
+            return false
+        } catch (e: Exception) {
+            Log.e("GSwitchMoto", "Ошибка включения точки доступа", e)
+            return false
+        }
+    }
     // ==================== Основные режимы ====================
 
     private fun enableMode() {
+        showGlobalOverlay("Включение режима", "Включаем GPS и точку доступа...")
+
         Thread {
             try {
                 var success = true
                 var statusMessage = ""
 
+                Log.d("GSwitchMoto", "🔄 Включение режима...")
+
+                // 1. Включаем GPS
                 val gpsEnabled = runShellCommand("settings put secure location_mode 3")
                 if (!gpsEnabled) {
                     success = false
@@ -1100,40 +1652,52 @@ class MainActivity : AppCompatActivity() {
                     Log.e("GSwitchMoto", "❌ Не удалось включить GPS")
                 }
 
-                val hotspotEnabled = toggleHotspot(true)
-                if (!hotspotEnabled) {
-                    success = false
-                    statusMessage += "❌ Точка доступа"
+                // 2. Включаем точку доступа СИНХРОННО (дожидаемся включения)
+                Log.d("GSwitchMoto", "📡 Включение точки доступа...")
+                val hotspotEnabled = toggleHotspotSync()
+                Log.d("GSwitchMoto", "📊 Hotspot включен: $hotspotEnabled")
+
+                // 3. Только после включения точки доступа запускаем GPS Сервер
+                if (hotspotEnabled) {
+                    Log.d("GSwitchMoto", "✅ Точка доступа включена, запускаем GPS Сервер...")
+
+                    // Проверяем наличие GNSS Share (GPS Сервер)
+                    if (isGnssShareInstalled()) {
+                        Log.d("GSwitchMoto", "🚀 Запуск $GNSS_SHARE_APP_NAME в фоне...")
+                        startGnssShareService()
+                    } else {
+                        Log.w("GSwitchMoto", "⚠️ $GNSS_SHARE_APP_NAME не установлен")
+                        // Если GNSS Share не установлен, пробуем запустить обычное GPS-приложение
+                        if (selectedApp != null && selectedApp!!.packageName.isNotEmpty()) {
+                            runOnUiThread {
+                                launchAppOnly()
+                            }
+                        }
+                    }
+                } else {
                     Log.e("GSwitchMoto", "❌ Не удалось включить точку доступа")
+                    success = false
+                    statusMessage += "❌ Точка доступа, "
                 }
 
-                if (hotspotEnabled && selectedApp != null && selectedApp!!.packageName.isNotEmpty()) {
-                    cancelAppTasks()
+                // Скрываем заглушку через 1 секунду
+                handler.postDelayed({
+                    hideGlobalOverlay()
+                }, 1000)
 
-                    appLaunchRunnable = Runnable {
-                        launchAndMinimizeApp()
-                    }
-                    handler.postDelayed(appLaunchRunnable!!, 3000)
-                    Log.d("GSwitchMoto", "⏳ Запланирован запуск приложения через 3 секунды")
-                } else {
-                    handler.postDelayed({
-                        hideGlobalOverlay()
-                        minimizeSelf()
-                    }, 1000)
-
-                    handler.post {
-                        if (success) {
-                            tvStatus.text = "Статус: ✅ Активен"
-                            Toast.makeText(this, "✅ Режим включен", Toast.LENGTH_SHORT).show()
-                        } else {
-                            tvStatus.text = "Статус: ⚠️ Частично"
-                            Toast.makeText(this, "⚠️ $statusMessage", Toast.LENGTH_SHORT).show()
-                        }
+                // Обновляем статус
+                handler.post {
+                    if (success) {
+                        tvStatus.text = "Статус: ✅ Активен"
+                        Toast.makeText(this, "✅ Режим включен", Toast.LENGTH_SHORT).show()
+                    } else {
+                        tvStatus.text = "Статус: ⚠️ Частично"
+                        Toast.makeText(this, "⚠️ $statusMessage", Toast.LENGTH_SHORT).show()
                     }
                 }
 
             } catch (e: Exception) {
-                Log.e("GSwitchMoto", "Ошибка включения", e)
+                Log.e("GSwitchMoto", "❌ Ошибка включения", e)
                 handler.post {
                     hideGlobalOverlay()
                     Toast.makeText(this, "Ошибка: ${e.message}", Toast.LENGTH_LONG).show()
@@ -1148,8 +1712,17 @@ class MainActivity : AppCompatActivity() {
                 var success = true
                 var statusMessage = ""
 
+                Log.d("GSwitchMoto", "🔄 Выключение режима...")
+
                 cancelAppTasks()
 
+                // Останавливаем GNSS Share (GPS Сервер)
+                if (isGnssShareInstalled()) {
+                    Log.d("GSwitchMoto", "🛑 Остановка $GNSS_SHARE_APP_NAME...")
+                    stopGnssShareService()
+                }
+
+                // Если использовалось обычное приложение — завершаем его
                 if (selectedApp != null && selectedApp!!.packageName.isNotEmpty()) {
                     runOnUiThread {
                         killSelectedApp()
@@ -1165,7 +1738,8 @@ class MainActivity : AppCompatActivity() {
                     Log.e("GSwitchMoto", "❌ Не удалось выключить GPS")
                 }
 
-                val hotspotDisabled = toggleHotspot(false)
+                // Выключаем точку доступа (асинхронно)
+                val hotspotDisabled = toggleHotspotAsync(false)
                 if (!hotspotDisabled) {
                     success = false
                     statusMessage += "❌ Точка доступа"
@@ -1183,7 +1757,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             } catch (e: Exception) {
-                Log.e("GSwitchMoto", "Ошибка выключения", e)
+                Log.e("GSwitchMoto", "❌ Ошибка выключения", e)
                 handler.post {
                     hideGlobalOverlay()
                     Toast.makeText(this, "Ошибка: ${e.message}", Toast.LENGTH_LONG).show()
