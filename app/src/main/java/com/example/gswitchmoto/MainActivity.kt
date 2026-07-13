@@ -1,6 +1,10 @@
 package com.example.gswitchmoto
 
 import android.Manifest
+import android.app.Activity
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
@@ -14,6 +18,7 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
+import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
 import android.util.Log
@@ -29,7 +34,9 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import com.google.android.material.progressindicator.CircularProgressIndicator
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuRemoteProcess
 import java.io.BufferedReader
@@ -46,7 +53,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var spinnerBluetoothDevices: Spinner
     private lateinit var spinnerApps: Spinner
 
-    // Элементы заглушки
+    // Элементы заглушки внутри приложения
     private lateinit var overlayContainer: FrameLayout
     private lateinit var overlayTitle: TextView
     private lateinit var overlaySubtitle: TextView
@@ -55,6 +62,7 @@ class MainActivity : AppCompatActivity() {
     private val SHIZUKU_REQUEST_CODE = 123
     private val PERMISSION_REQUEST_CODE = 100
     private val ACCESSIBILITY_REQUEST_CODE = 101
+    private val OVERLAY_PERMISSION_REQUEST = 105
 
     private lateinit var wifiManager: WifiManager
     private var newProcessMethod: Method? = null
@@ -87,8 +95,11 @@ class MainActivity : AppCompatActivity() {
     private var appMinimizeRunnable: Runnable? = null
     private var appMinimizeSelfRunnable: Runnable? = null
     private var isDarkTheme = false
-    private var isOverlayShowing = false
     private var isAppMinimized = false
+
+    // Для глобальной заглушки
+    private var overlayView: FrameLayout? = null
+    private var windowManager: WindowManager? = null
 
     // BroadcastReceiver для Bluetooth
     private val bluetoothReceiver = object : BroadcastReceiver() {
@@ -107,7 +118,7 @@ class MainActivity : AppCompatActivity() {
                         if (selectedBluetoothDevice?.address == it.address) {
                             Log.d("GSwitchMoto", "🔵 Выбранное устройство подключено: ${it.name}")
                             if (shizukuAvailable) {
-                                showOverlay("Включение режима", "Bluetooth подключен, включаем GPS и точку доступа...")
+                                showGlobalOverlay("Включение режима", "Bluetooth подключен, включаем GPS и точку доступа...")
                                 enableMode()
                             }
                         }
@@ -125,7 +136,7 @@ class MainActivity : AppCompatActivity() {
                         if (selectedBluetoothDevice?.address == it.address) {
                             Log.d("GSwitchMoto", "🔴 Выбранное устройство отключено: ${it.name}")
                             if (shizukuAvailable) {
-                                showOverlay("Выключение режима", "Bluetooth отключен, выключаем GPS и точку доступа...")
+                                showGlobalOverlay("Выключение режима", "Bluetooth отключен, выключаем GPS и точку доступа...")
                                 disableMode()
                             }
                         }
@@ -177,13 +188,14 @@ class MainActivity : AppCompatActivity() {
         spinnerBluetoothDevices = findViewById(R.id.spinner_bluetooth_devices)
         spinnerApps = findViewById(R.id.spinner_apps)
 
-        // Инициализация элементов заглушки
+        // Инициализация элементов заглушки внутри приложения
         overlayContainer = findViewById(R.id.overlay_container)
         overlayTitle = findViewById(R.id.overlay_title)
         overlaySubtitle = findViewById(R.id.overlay_subtitle)
 
         wifiManager = applicationContext.getSystemService(WifiManager::class.java)
         bluetoothAdapter = BluetoothAdapter.getDefaultAdapter()
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
 
         // Загружаем сохранённое состояние темы
         loadThemeState()
@@ -213,7 +225,7 @@ class MainActivity : AppCompatActivity() {
 
         btnStart.setOnClickListener {
             if (shizukuAvailable) {
-                showOverlay("Включение режима", "Включаем GPS и точку доступа...")
+                showGlobalOverlay("Включение режима", "Включаем GPS и точку доступа...")
                 enableMode()
             } else {
                 Toast.makeText(this, "❌ Shizuku не доступен", Toast.LENGTH_SHORT).show()
@@ -222,7 +234,7 @@ class MainActivity : AppCompatActivity() {
 
         btnStop.setOnClickListener {
             if (shizukuAvailable) {
-                showOverlay("Выключение режима", "Выключаем GPS и точку доступа...")
+                showGlobalOverlay("Выключение режима", "Выключаем GPS и точку доступа...")
                 disableMode()
             } else {
                 Toast.makeText(this, "❌ Shizuku не доступен", Toast.LENGTH_SHORT).show()
@@ -252,7 +264,7 @@ class MainActivity : AppCompatActivity() {
                     if (isDeviceConnected(selectedBluetoothDevice!!.address)) {
                         Toast.makeText(this@MainActivity, "✅ Устройство уже подключено", Toast.LENGTH_SHORT).show()
                         if (shizukuAvailable) {
-                            showOverlay("Включение режима", "Bluetooth подключен, включаем GPS и точку доступа...")
+                            showGlobalOverlay("Включение режима", "Bluetooth подключен, включаем GPS и точку доступа...")
                             enableMode()
                         }
                     }
@@ -282,11 +294,131 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         cancelAppTasks()
+        hideGlobalOverlay()
         try {
             unregisterReceiver(bluetoothReceiver)
         } catch (e: Exception) {
             Log.w("GSwitchMoto", "Ошибка отмены регистрации Bluetooth Receiver", e)
         }
+    }
+
+    // ==================== Глобальная заглушка (поверх всех приложений) ====================
+
+    private fun createOverlayView(): FrameLayout {
+        val inflater = getSystemService(Context.LAYOUT_INFLATER_SERVICE) as android.view.LayoutInflater
+        val view = inflater.inflate(R.layout.overlay_global, null) as FrameLayout
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            } else {
+                WindowManager.LayoutParams.TYPE_PHONE
+            },
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            android.graphics.PixelFormat.TRANSLUCENT
+        )
+
+        view.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+
+        view.layoutParams = params
+
+        return view
+    }
+
+    private fun checkOverlayPermission(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            if (!Settings.canDrawOverlays(this)) {
+                Log.d("GSwitchMoto", "⚠️ Нет разрешения на показ поверх других приложений")
+                requestOverlayPermission()
+                return false
+            } else {
+                Log.d("GSwitchMoto", "✅ Разрешение на показ поверх других приложений есть")
+                return true
+            }
+        }
+        return true
+    }
+
+    private fun requestOverlayPermission() {
+        try {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                android.net.Uri.parse("package:$packageName")
+            )
+            startActivityForResult(intent, OVERLAY_PERMISSION_REQUEST)
+            Toast.makeText(
+                this,
+                "Разрешите показ поверх других приложений для работы заглушки",
+                Toast.LENGTH_LONG
+            ).show()
+        } catch (e: Exception) {
+            Log.e("GSwitchMoto", "Ошибка открытия настроек overlay", e)
+            showOverlay("Выполняется...", "Пожалуйста, подождите")
+        }
+    }
+
+    private fun showGlobalOverlay(title: String, subtitle: String) {
+        try {
+            if (!checkOverlayPermission()) {
+                showOverlay(title, subtitle)
+                return
+            }
+
+            if (overlayView != null) {
+                val titleView = overlayView?.findViewById<TextView>(R.id.overlay_title_global)
+                val subtitleView = overlayView?.findViewById<TextView>(R.id.overlay_subtitle_global)
+                titleView?.text = title
+                subtitleView?.text = subtitle
+                overlayView?.visibility = View.VISIBLE
+                return
+            }
+
+            overlayView = createOverlayView()
+            val titleView = overlayView?.findViewById<TextView>(R.id.overlay_title_global)
+            val subtitleView = overlayView?.findViewById<TextView>(R.id.overlay_subtitle_global)
+            val progressView = overlayView?.findViewById<CircularProgressIndicator>(R.id.progress_indicator_global)
+
+            titleView?.text = title
+            subtitleView?.text = subtitle
+            progressView?.isIndeterminate = true
+
+            windowManager?.addView(overlayView, overlayView?.layoutParams)
+            Log.d("GSwitchMoto", "✅ Глобальная заглушка показана")
+
+        } catch (e: Exception) {
+            Log.e("GSwitchMoto", "❌ Ошибка показа глобальной заглушки", e)
+            showOverlay(title, subtitle)
+        }
+    }
+
+    private fun hideGlobalOverlay() {
+        try {
+            if (overlayView != null) {
+                windowManager?.removeView(overlayView)
+                overlayView = null
+                Log.d("GSwitchMoto", "✅ Глобальная заглушка скрыта")
+            }
+        } catch (e: Exception) {
+            Log.e("GSwitchMoto", "Ошибка скрытия глобальной заглушки", e)
+        }
+        hideOverlay()
+    }
+
+    private fun showOverlay(title: String, subtitle: String) {
+        overlayTitle.text = title
+        overlaySubtitle.text = subtitle
+        overlayContainer.visibility = View.VISIBLE
+        overlayContainer.bringToFront()
+    }
+
+    private fun hideOverlay() {
+        overlayContainer.visibility = View.GONE
     }
 
     // ==================== Управление темой ====================
@@ -331,7 +463,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun startShizukuApp() {
         try {
-            // Метод 1: Запуск Shizuku Manager
             try {
                 val intent = packageManager.getLaunchIntentForPackage("moe.shizuku.manager")
                 if (intent != null) {
@@ -345,7 +476,6 @@ class MainActivity : AppCompatActivity() {
                 Log.w("GSwitchMoto", "Не удалось открыть Shizuku Manager", e)
             }
 
-            // Метод 2: Запуск через Intent
             try {
                 val intent = Intent("moe.shizuku.manager.action.START_SERVER")
                 intent.setPackage("moe.shizuku.manager")
@@ -357,7 +487,6 @@ class MainActivity : AppCompatActivity() {
                 Log.w("GSwitchMoto", "Intent START_SERVER не сработал", e)
             }
 
-            // Метод 3: Открыть Play Market
             try {
                 val intent = Intent(Intent.ACTION_VIEW)
                 intent.data = android.net.Uri.parse("market://details?id=moe.shizuku.manager")
@@ -375,25 +504,6 @@ class MainActivity : AppCompatActivity() {
             Log.e("GSwitchMoto", "❌ Ошибка запуска Shizuku", e)
             Toast.makeText(this, "Ошибка: ${e.message}", Toast.LENGTH_SHORT).show()
         }
-    }
-
-    // ==================== Управление заглушкой ====================
-
-    private fun showOverlay(title: String, subtitle: String) {
-        isOverlayShowing = true
-        overlayTitle.text = title
-        overlaySubtitle.text = subtitle
-        overlayContainer.visibility = View.VISIBLE
-        overlayContainer.bringToFront()
-        // Делаем заглушку поверх всех окон
-        overlayContainer.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
-                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-    }
-
-    private fun hideOverlay() {
-        isOverlayShowing = false
-        overlayContainer.visibility = View.GONE
     }
 
     // ==================== Bluetooth ====================
@@ -459,7 +569,7 @@ class MainActivity : AppCompatActivity() {
                     if (isDeviceConnected(device.address)) {
                         Toast.makeText(this, "📂 Загружено: ${device.name} (подключено)", Toast.LENGTH_SHORT).show()
                         if (shizukuAvailable) {
-                            showOverlay("Включение режима", "Bluetooth подключен, включаем GPS и точку доступа...")
+                            showGlobalOverlay("Включение режима", "Bluetooth подключен, включаем GPS и точку доступа...")
                             enableMode()
                         }
                     } else {
@@ -590,23 +700,20 @@ class MainActivity : AppCompatActivity() {
                         startActivity(intent)
                         Log.d("GSwitchMoto", "✅ Запущено приложение: ${app.label}")
 
-                        // Запускаем минимизацию через 2 секунды
                         appMinimizeRunnable = Runnable {
                             minimizeApp(app.packageName)
                         }
                         backgroundHandler.postDelayed(appMinimizeRunnable!!, 2000)
                     } else {
                         Log.e("GSwitchMoto", "❌ Не удалось запустить приложение: ${app.label}")
-                        // Если не удалось запустить, скрываем заглушку
-                        hideOverlay()
+                        hideGlobalOverlay()
                     }
                 } catch (e: Exception) {
                     Log.e("GSwitchMoto", "❌ Ошибка запуска приложения", e)
-                    hideOverlay()
+                    hideGlobalOverlay()
                 }
             } else {
-                // Если приложение не выбрано, скрываем заглушку
-                hideOverlay()
+                hideGlobalOverlay()
             }
         }
     }
@@ -632,16 +739,11 @@ class MainActivity : AppCompatActivity() {
                 Log.w("GSwitchMoto", "Не удалось свернуть через ActivityManager", e)
             }
 
-            // Отмечаем, что приложение свёрнуто
             isAppMinimized = true
 
-            // Скрываем заглушку после сворачивания приложения
-            handler.post {
-                hideOverlay()
-                Toast.makeText(this, "✅ Приложение запущено в фоне", Toast.LENGTH_SHORT).show()
-            }
+            hideGlobalOverlay()
+            Toast.makeText(this, "✅ Приложение запущено в фоне", Toast.LENGTH_SHORT).show()
 
-            // Сворачиваем наше приложение через 1 секунду после сворачивания GPS/GNSS
             appMinimizeSelfRunnable = Runnable {
                 minimizeSelf()
             }
@@ -649,13 +751,12 @@ class MainActivity : AppCompatActivity() {
 
         } catch (e: Exception) {
             Log.e("GSwitchMoto", "❌ Ошибка сворачивания приложения", e)
-            hideOverlay()
+            hideGlobalOverlay()
         }
     }
 
     private fun minimizeSelf() {
         try {
-            // Сворачиваем наше приложение
             val minimizeCommand = "input keyevent KEYCODE_HOME"
             runShellCommand(minimizeCommand)
             Log.d("GSwitchMoto", "✅ Наше приложение свёрнуто")
@@ -802,8 +903,7 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(
                 this,
                 "Включите 'GSwitchMoto' в разделе 'Специальные возможности'",
-                Toast.LENGTH_LONG
-            ).show()
+                Toast.LENGTH_LONG            ).show()
         } catch (e: Exception) {
             Log.e("GSwitchMoto", "Ошибка открытия настроек", e)
         }
@@ -814,6 +914,17 @@ class MainActivity : AppCompatActivity() {
         when (requestCode) {
             ACCESSIBILITY_REQUEST_CODE -> {
                 checkAccessibilityService()
+            }
+            OVERLAY_PERMISSION_REQUEST -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    if (Settings.canDrawOverlays(this)) {
+                        Log.d("GSwitchMoto", "✅ Разрешение на overlay получено")
+                        Toast.makeText(this, "✅ Разрешение получено", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Log.w("GSwitchMoto", "❌ Разрешение на overlay не получено")
+                        Toast.makeText(this, "❌ Разрешение не получено", Toast.LENGTH_SHORT).show()
+                    }
+                }
             }
         }
     }
@@ -996,7 +1107,6 @@ class MainActivity : AppCompatActivity() {
                     Log.e("GSwitchMoto", "❌ Не удалось включить точку доступа")
                 }
 
-                // Запуск выбранного приложения через 3 секунды
                 if (hotspotEnabled && selectedApp != null && selectedApp!!.packageName.isNotEmpty()) {
                     cancelAppTasks()
 
@@ -1006,9 +1116,8 @@ class MainActivity : AppCompatActivity() {
                     handler.postDelayed(appLaunchRunnable!!, 3000)
                     Log.d("GSwitchMoto", "⏳ Запланирован запуск приложения через 3 секунды")
                 } else {
-                    // Если приложение не выбрано, скрываем заглушку и сворачиваемся через 1 секунду
                     handler.postDelayed({
-                        hideOverlay()
+                        hideGlobalOverlay()
                         minimizeSelf()
                     }, 1000)
 
@@ -1026,7 +1135,7 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 Log.e("GSwitchMoto", "Ошибка включения", e)
                 handler.post {
-                    hideOverlay()
+                    hideGlobalOverlay()
                     Toast.makeText(this, "Ошибка: ${e.message}", Toast.LENGTH_LONG).show()
                 }
             }
@@ -1064,7 +1173,7 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 handler.post {
-                    hideOverlay()
+                    hideGlobalOverlay()
                     if (success) {
                         tvStatus.text = "Статус: ✅ Деактивирован"
                         Toast.makeText(this, "✅ Режим выключен", Toast.LENGTH_SHORT).show()
@@ -1076,7 +1185,7 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 Log.e("GSwitchMoto", "Ошибка выключения", e)
                 handler.post {
-                    hideOverlay()
+                    hideGlobalOverlay()
                     Toast.makeText(this, "Ошибка: ${e.message}", Toast.LENGTH_LONG).show()
                 }
             }

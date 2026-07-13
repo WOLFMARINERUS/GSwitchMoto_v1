@@ -33,7 +33,8 @@
     <!-- ==================== Действия с приложениями ==================== -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
-    <!-- Bluetooth -->
+
+    <!-- ==================== Bluetooth ==================== -->
     <uses-permission android:name="android.permission.BLUETOOTH" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
@@ -42,30 +43,18 @@
         android:name="android.hardware.bluetooth"
         android:required="false" />
 
-    <!-- ==================== QUERIES (запросы пакетов) ==================== -->
+    <!-- ==================== ДЛЯ ПОКАЗА ПОВЕРХ ДРУГИХ ПРИЛОЖЕНИЙ ==================== -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
+    <!-- ==================== QUERIES ==================== -->
     <queries>
-        <!-- Intent для запуска приложений (Launcher) -->
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
-
-        <!-- Intent для просмотра деталей приложений -->
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="https" />
-        </intent>
-
-        <!-- Intent для создания -->
-        <intent>
-            <action android:name="android.intent.action.CREATE" />
-            <category android:name="android.intent.category.DEFAULT" />
-        </intent>
-
-        <!-- Intent для обновления -->
-        <intent>
-            <action android:name="android.intent.action.UPDATE" />
-            <category android:name="android.intent.category.DEFAULT" />
         </intent>
     </queries>
 
@@ -96,13 +85,6 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-
-            <!-- Объявляем, что приложение может обрабатывать ACTION_VIEW -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="https" />
             </intent-filter>
         </activity>
 
