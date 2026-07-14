@@ -21,27 +21,23 @@
             app:cardCornerRadius="16dp"
             app:cardElevation="4dp"
             android:layout_marginBottom="8dp">
-
             <RelativeLayout
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:padding="20dp"
                 android:background="@drawable/gradient_header">
-
                 <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
                     android:gravity="center_vertical"
                     android:layout_centerVertical="true">
-
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="⚡"
                         android:textSize="28sp"
                         android:layout_marginBottom="4dp" />
-
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
@@ -49,7 +45,6 @@
                         android:textSize="24sp"
                         android:textStyle="bold"
                         android:textColor="@android:color/white" />
-
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
@@ -58,7 +53,7 @@
                         android:textColor="#B3FFFFFF" />
                 </LinearLayout>
 
-                <!-- Переключатель темы в правом верхнем углу -->
+                <!-- Переключатель темы -->
                 <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -66,7 +61,6 @@
                     android:layout_alignParentTop="true"
                     android:orientation="horizontal"
                     android:gravity="center_vertical">
-
                     <TextView
                         android:id="@+id/tv_theme_icon"
                         android:layout_width="48dp"
@@ -79,7 +73,6 @@
                         android:textColor="@android:color/white"
                         android:background="@drawable/theme_icon_background" />
                 </LinearLayout>
-
             </RelativeLayout>
         </androidx.cardview.widget.CardView>
 
@@ -97,36 +90,45 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:orientation="horizontal"
-                android:padding="8dp"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
                 android:gravity="center">
 
+                <!-- Индикатор статуса -->
                 <View
                     android:id="@+id/status_indicator"
-                    android:layout_width="12dp"
-                    android:layout_height="12dp"
+                    android:layout_width="10dp"
+                    android:layout_height="10dp"
                     android:background="@drawable/status_indicator"
                     android:layout_marginEnd="12dp" />
 
+                <!-- Текст статуса (ограничен по ширине) -->
                 <TextView
                     android:id="@+id/tv_status"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
+                    android:layout_width="255dp"
+                    android:layout_height="20dp"
                     android:layout_weight="1"
+                    android:maxWidth="200dp"
                     android:text="Shizuku: ⏳ Проверка..."
-                    android:textSize="13sp"
-                    android:textColor="?android:attr/textColorPrimary" />
+                    android:textColor="?android:attr/textColorPrimary"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
 
-                <!-- Квадратная кнопка запуска Shizuku с иконкой Play -->
+                <!-- Кнопка запуска Shizuku -->
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btn_start_shizuku_wifi"
                     android:layout_width="36dp"
                     android:layout_height="36dp"
                     android:text="▶"
-                    android:textSize="18sp"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
                     android:padding="0dp"
-                    app:cornerRadius="4dp"
+                    android:layout_marginStart="12dp"
+                    app:cornerRadius="8dp"
                     app:backgroundTint="#2196F3"
-                    android:textColor="#FFFFFF" />
+                    android:textColor="#FFFFFF"
+                    android:contentDescription="Запустить Shizuku" />
+
             </LinearLayout>
         </androidx.cardview.widget.CardView>
 
@@ -139,7 +141,6 @@
             app:cardCornerRadius="12dp"
             app:cardElevation="2dp"
             android:layout_marginBottom="8dp">
-
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
@@ -147,12 +148,13 @@
                 android:gravity="center"
                 android:padding="12dp">
 
+                <!-- Кнопка "Поехали" -->
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btn_start"
                     android:layout_width="match_parent"
                     android:layout_height="0dp"
                     android:layout_weight="1"
-                    android:text="🚀 ПОЕХАЛИ"
+                    android:text="ПОЕХАЛИ"
                     android:textSize="18sp"
                     android:textStyle="bold"
                     app:cornerRadius="10dp"
@@ -160,21 +162,23 @@
                     app:backgroundTint="#4CAF50"
                     android:textColor="#FFFFFF" />
 
+                <!-- Кнопка "Приехали" -->
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btn_stop"
                     android:layout_width="match_parent"
                     android:layout_height="0dp"
                     android:layout_weight="1"
-                    android:text="🛑 ПРИЕХАЛИ"
+                    android:text="ПРИЕХАЛИ"
                     android:textSize="18sp"
                     android:textStyle="bold"
                     app:cornerRadius="10dp"
                     app:backgroundTint="#F44336"
                     android:textColor="#FFFFFF" />
+
             </LinearLayout>
         </androidx.cardview.widget.CardView>
 
-        <!-- Блок 4: Настройки -->
+        <!-- Блок 4: Настройки (без переключателя Bluetooth) -->
         <androidx.cardview.widget.CardView
             android:id="@+id/settings_card"
             android:layout_width="match_parent"
@@ -183,71 +187,72 @@
             app:cardCornerRadius="12dp"
             app:cardElevation="2dp"
             android:layout_marginBottom="0dp">
-
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:orientation="vertical"
-                android:gravity="center"
-                android:padding="12dp">
+                android:padding="16dp">
 
+                <!-- Заголовок -->
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="Настройки"
                     android:textSize="16sp"
                     android:textStyle="bold"
                     android:textColor="?android:attr/textColorPrimary"
-                    android:layout_marginBottom="8dp" />
+                    android:layout_marginBottom="12dp" />
 
-                <!-- Bluetooth: Spinner для выбора устройств -->
+                <!-- Bluetooth (только Spinner) -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
-                    android:paddingVertical="4dp">
-
+                    android:paddingVertical="8dp">
                     <TextView
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Bluetooth"
-                        android:textSize="14sp"
+                        android:text="Bluetooth устройство"
+                        android:textSize="15sp"
                         android:textColor="?android:attr/textColorPrimary" />
-
                     <Spinner
                         android:id="@+id/spinner_bluetooth_devices"
                         android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1.5"
+                        android:layout_height="36dp"
+                        android:layout_weight="1.2"
                         android:background="@drawable/spinner_background"
-                        android:padding="8dp"
+                        android:padding="4dp"
                         android:textSize="14sp" />
                 </LinearLayout>
 
-                <!-- Выбор приложения для запуска после раздачи -->
+                <!-- Разделитель -->
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="?android:attr/listDivider"
+                    android:layout_marginVertical="4dp" />
+
+                <!-- Запуск приложения -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:paddingVertical="4dp"
-                    android:layout_marginTop="4dp">
-
+                    android:paddingVertical="8dp">
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Запуск приложения:"
-                        android:textSize="14sp"
+                        android:text="Запуск приложения"
+                        android:textSize="15sp"
                         android:textColor="?android:attr/textColorPrimary"
                         android:layout_marginBottom="4dp" />
-
                     <Spinner
                         android:id="@+id/spinner_apps"
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
+                        android:layout_height="36dp"
                         android:background="@drawable/spinner_background"
-                        android:padding="8dp"
+                        android:padding="4dp"
                         android:textSize="14sp" />
                 </LinearLayout>
 
@@ -256,7 +261,7 @@
 
     </LinearLayout>
 
-    <!-- ========== ЗАГЛУШКА С АНИМАЦИЕЙ ========== -->
+    <!-- Затемнение (Overlay) -->
     <FrameLayout
         android:id="@+id/overlay_container"
         android:layout_width="match_parent"
@@ -265,7 +270,6 @@
         android:background="#CC000000"
         android:clickable="true"
         android:focusable="true">
-
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -273,7 +277,6 @@
             android:orientation="vertical"
             android:gravity="center"
             android:padding="24dp">
-
             <com.google.android.material.progressindicator.CircularProgressIndicator
                 android:id="@+id/progress_indicator"
                 android:layout_width="80dp"
@@ -284,7 +287,6 @@
                 app:indicatorSize="80dp"
                 app:trackThickness="4dp"
                 app:indicatorInset="0dp" />
-
             <TextView
                 android:id="@+id/overlay_title"
                 android:layout_width="wrap_content"
@@ -294,7 +296,6 @@
                 android:textStyle="bold"
                 android:textColor="@android:color/white"
                 android:layout_marginTop="24dp" />
-
             <TextView
                 android:id="@+id/overlay_subtitle"
                 android:layout_width="wrap_content"
@@ -303,9 +304,7 @@
                 android:textSize="14sp"
                 android:textColor="#B3FFFFFF"
                 android:layout_marginTop="8dp" />
-
         </LinearLayout>
-
     </FrameLayout>
 
 </FrameLayout>
