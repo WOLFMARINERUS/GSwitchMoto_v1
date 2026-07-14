@@ -93,6 +93,8 @@ class MainActivity : AppCompatActivity() {
     private val KEY_SELECTED_BLUETOOTH_ADDRESS = "selected_bluetooth_address"
     private val KEY_SELECTED_BLUETOOTH_NAME = "selected_bluetooth_name"
     private val KEY_THEME_DARK = "is_dark_theme"
+    // Ключ для сохранения состояния переключателя Wi-Fi
+    private val KEY_WIFI_CONTROL = "wifi_control_enabled"
 
     // ==================== Константы для GNSS Share (GPS Сервер) ====================
     private val GNSS_SHARE_PACKAGE = "dezz.gnssshare.server"
@@ -213,12 +215,17 @@ class MainActivity : AppCompatActivity() {
 
         // Переключатель управления Wi-Fi
         switchWifiControl = findViewById(R.id.switch_wifi_control)
-        switchWifiControl.isChecked = true
-        isWifiControlEnabled = true
+
+        // Загружаем сохранённое состояние (по умолчанию true)
+        isWifiControlEnabled = loadWifiControlState()
+        switchWifiControl.isChecked = isWifiControlEnabled
+
+        Log.d("GSwitchMoto", "🔧 Загружено состояние Wi-Fi: ${if (isWifiControlEnabled) "Включено" else "Выключено"}")
 
         switchWifiControl.setOnCheckedChangeListener { _, isChecked ->
             isWifiControlEnabled = isChecked
-            Log.d("GSwitchMoto", "🔧 Управление Wi-Fi: ${if (isChecked) "Включено" else "Выключено"}")
+            saveWifiControlState(isChecked)
+            Log.d("GSwitchMoto", "🔧 Управление Wi-Fi: ${if (isChecked) "Включено" else "Выключено"} (сохранено)")
         }
 
         // Загружаем сохранённое состояние темы
@@ -469,6 +476,36 @@ class MainActivity : AppCompatActivity() {
     private fun loadThemeState() {
         val prefs = getSharedPreferences(THEME_PREFS_NAME, MODE_PRIVATE)
         isDarkTheme = prefs.getBoolean(KEY_THEME_DARK, false)
+    }
+    // ==================== Сохранение состояния Wi-Fi ====================
+
+    /**
+     * Сохраняет состояние переключателя управления Wi-Fi
+     */
+    private fun saveWifiControlState(enabled: Boolean) {
+        try {
+            val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+            prefs.edit().putBoolean(KEY_WIFI_CONTROL, enabled).apply()
+            Log.d("GSwitchMoto", "💾 Сохранено состояние Wi-Fi: ${if (enabled) "Включено" else "Выключено"}")
+        } catch (e: Exception) {
+            Log.e("GSwitchMoto", "❌ Ошибка сохранения состояния Wi-Fi", e)
+        }
+    }
+
+    /**
+     * Загружает состояние переключателя управления Wi-Fi
+     * По умолчанию возвращает true (включено)
+     */
+    private fun loadWifiControlState(): Boolean {
+        return try {
+            val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+            val result = prefs.getBoolean(KEY_WIFI_CONTROL, true) // По умолчанию true
+            Log.d("GSwitchMoto", "📂 Загружено состояние Wi-Fi: ${if (result) "Включено" else "Выключено"}")
+            result
+        } catch (e: Exception) {
+            Log.e("GSwitchMoto", "❌ Ошибка загрузки состояния Wi-Fi", e)
+            true // При ошибке возвращаем true (включено)
+        }
     }
 
     // ==================== Запуск Shizuku (официальный API) ====================
