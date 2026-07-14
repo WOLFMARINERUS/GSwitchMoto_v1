@@ -178,7 +178,7 @@
             </LinearLayout>
         </androidx.cardview.widget.CardView>
 
-        <!-- Блок 4: Настройки (без переключателя Bluetooth) -->
+        <!-- Блок 4: Настройки -->
         <androidx.cardview.widget.CardView
             android:id="@+id/settings_card"
             android:layout_width="match_parent"
@@ -202,6 +202,34 @@
                     android:textStyle="bold"
                     android:textColor="?android:attr/textColorPrimary"
                     android:layout_marginBottom="12dp" />
+
+                <!-- Wi-Fi переключатель -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:paddingVertical="8dp">
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Управлять Wi-Fi"
+                        android:textSize="15sp"
+                        android:textColor="?android:attr/textColorPrimary" />
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/switch_wifi_control"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:checked="true" />
+                </LinearLayout>
+
+                <!-- Разделитель -->
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="?android:attr/listDivider"
+                    android:layout_marginVertical="4dp" />
 
                 <!-- Bluetooth (только Spinner) -->
                 <LinearLayout

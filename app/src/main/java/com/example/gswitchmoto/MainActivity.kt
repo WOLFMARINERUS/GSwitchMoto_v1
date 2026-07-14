@@ -32,6 +32,7 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.google.android.material.progressindicator.CircularProgressIndicator
+import com.google.android.material.switchmaterial.SwitchMaterial
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuRemoteProcess
 import java.io.BufferedReader
@@ -69,6 +70,12 @@ class MainActivity : AppCompatActivity() {
     private var shizukuCheckRunnable: Runnable? = null
     private var shizukuCheckAttempts = 0
     private val MAX_SHIZUKU_ATTEMPTS = 30 // 30 секунд максимум
+
+    // Переключатель управления Wi-Fi
+    private lateinit var switchWifiControl: SwitchMaterial
+
+    // Состояние переключателя Wi-Fi (по умолчанию true)
+    private var isWifiControlEnabled = true
 
     // Список приложений для Spinner
     private lateinit var appList: MutableList<AppInfo>
@@ -203,6 +210,16 @@ class MainActivity : AppCompatActivity() {
         wifiManager = applicationContext.getSystemService(WifiManager::class.java)
         bluetoothAdapter = BluetoothAdapter.getDefaultAdapter()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+
+        // Переключатель управления Wi-Fi
+        switchWifiControl = findViewById(R.id.switch_wifi_control)
+        switchWifiControl.isChecked = true
+        isWifiControlEnabled = true
+
+        switchWifiControl.setOnCheckedChangeListener { _, isChecked ->
+            isWifiControlEnabled = isChecked
+            Log.d("GSwitchMoto", "🔧 Управление Wi-Fi: ${if (isChecked) "Включено" else "Выключено"}")
+        }
 
         // Загружаем сохранённое состояние темы
         loadThemeState()
@@ -1627,8 +1644,22 @@ class MainActivity : AppCompatActivity() {
                 var statusMessage = ""
 
                 Log.d("GSwitchMoto", "🔄 Включение режима...")
+                Log.d("GSwitchMoto", "🔧 Управление Wi-Fi: ${if (isWifiControlEnabled) "Включено" else "Выключено"}")
 
-                // 1. Включаем GPS
+                // 1. Управление Wi-Fi (только если переключатель включён)
+                if (isWifiControlEnabled) {
+                    Log.d("GSwitchMoto", "📡 Выключение Wi-Fi...")
+                    val wifiDisabled = runShellCommand("svc wifi disable")
+                    if (!wifiDisabled) {
+                        success = false
+                        statusMessage += "❌ Wi-Fi, "
+                        Log.e("GSwitchMoto", "❌ Не удалось выключить Wi-Fi")
+                    }
+                } else {
+                    Log.d("GSwitchMoto", "ℹ️ Управление Wi-Fi отключено в настройках")
+                }
+
+                // 2. Включаем GPS
                 val gpsEnabled = runShellCommand("settings put secure location_mode 3")
                 if (!gpsEnabled) {
                     success = false
@@ -1636,22 +1667,19 @@ class MainActivity : AppCompatActivity() {
                     Log.e("GSwitchMoto", "❌ Не удалось включить GPS")
                 }
 
-                // 2. Включаем точку доступа СИНХРОННО (дожидаемся включения)
+                // 3. Включаем точку доступа
                 Log.d("GSwitchMoto", "📡 Включение точки доступа...")
                 val hotspotEnabled = toggleHotspotSync()
                 Log.d("GSwitchMoto", "📊 Hotspot включен: $hotspotEnabled")
 
-                // 3. Только после включения точки доступа запускаем GPS Сервер
+                // 4. Запускаем GPS Сервер
                 if (hotspotEnabled) {
                     Log.d("GSwitchMoto", "✅ Точка доступа включена, запускаем GPS Сервер...")
-
-                    // Проверяем наличие GNSS Share (GPS Сервер)
                     if (isGnssShareInstalled()) {
                         Log.d("GSwitchMoto", "🚀 Запуск $GNSS_SHARE_APP_NAME в фоне...")
                         startGnssShareService()
                     } else {
                         Log.w("GSwitchMoto", "⚠️ $GNSS_SHARE_APP_NAME не установлен")
-                        // Если GNSS Share не установлен, пробуем запустить обычное GPS-приложение
                         if (selectedApp != null && selectedApp!!.packageName.isNotEmpty()) {
                             runOnUiThread {
                                 launchAppOnly()
@@ -1664,12 +1692,10 @@ class MainActivity : AppCompatActivity() {
                     statusMessage += "❌ Точка доступа, "
                 }
 
-                // Скрываем заглушку через 1 секунду
                 handler.postDelayed({
                     hideGlobalOverlay()
                 }, 1000)
 
-                // Обновляем статус
                 handler.post {
                     if (success) {
                         tvStatus.text = "Статус: ✅ Активен"
@@ -1697,16 +1723,17 @@ class MainActivity : AppCompatActivity() {
                 var statusMessage = ""
 
                 Log.d("GSwitchMoto", "🔄 Выключение режима...")
+                Log.d("GSwitchMoto", "🔧 Управление Wi-Fi: ${if (isWifiControlEnabled) "Включено" else "Выключено"}")
 
                 cancelAppTasks()
 
-                // Останавливаем GNSS Share (GPS Сервер)
+                // Останавливаем GPS Сервер
                 if (isGnssShareInstalled()) {
                     Log.d("GSwitchMoto", "🛑 Остановка $GNSS_SHARE_APP_NAME...")
                     stopGnssShareService()
                 }
 
-                // Если использовалось обычное приложение — завершаем его
+                // Завершаем приложение
                 if (selectedApp != null && selectedApp!!.packageName.isNotEmpty()) {
                     runOnUiThread {
                         killSelectedApp()
@@ -1715,6 +1742,20 @@ class MainActivity : AppCompatActivity() {
                     Thread.sleep(500)
                 }
 
+                // 1. Управление Wi-Fi (только если переключатель включён)
+                if (isWifiControlEnabled) {
+                    Log.d("GSwitchMoto", "📡 Включение Wi-Fi...")
+                    val wifiEnabled = runShellCommand("svc wifi enable")
+                    if (!wifiEnabled) {
+                        success = false
+                        statusMessage += "❌ Wi-Fi, "
+                        Log.e("GSwitchMoto", "❌ Не удалось включить Wi-Fi")
+                    }
+                } else {
+                    Log.d("GSwitchMoto", "ℹ️ Управление Wi-Fi отключено в настройках")
+                }
+
+                // 2. Выключаем GPS
                 val gpsDisabled = runShellCommand("settings put secure location_mode 0")
                 if (!gpsDisabled) {
                     success = false
@@ -1722,7 +1763,7 @@ class MainActivity : AppCompatActivity() {
                     Log.e("GSwitchMoto", "❌ Не удалось выключить GPS")
                 }
 
-                // Выключаем точку доступа (асинхронно)
+                // 3. Выключаем точку доступа
                 val hotspotDisabled = toggleHotspotAsync(false)
                 if (!hotspotDisabled) {
                     success = false
@@ -1740,6 +1781,7 @@ class MainActivity : AppCompatActivity() {
                         Toast.makeText(this, "⚠️ $statusMessage", Toast.LENGTH_SHORT).show()
                     }
                 }
+
             } catch (e: Exception) {
                 Log.e("GSwitchMoto", "❌ Ошибка выключения", e)
                 handler.post {
