@@ -1,6 +1,5 @@
 package com.example.gswitchmoto
 
-import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
@@ -22,7 +21,7 @@ class HotspotService : Service() {
         super.onCreate()
         isRunning = true
         createNotificationChannel()
-        startForeground(NOTIFICATION_ID, createNotification())
+        startForeground(NOTIFICATION_ID, createNotification().build())
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -51,12 +50,12 @@ class HotspotService : Service() {
         }
     }
 
-    private fun createNotification(): Notification {
+    private fun createNotification(): NotificationCompat.Builder {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("GSwitch Moto")
             .setContentText("Сервис управления точкой доступа активен")
             .setSmallIcon(android.R.drawable.ic_menu_manage)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-            .build()
+            .setOngoing(true)
     }
 }
