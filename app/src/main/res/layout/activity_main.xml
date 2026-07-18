@@ -1,337 +1,380 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?android:attr/windowBackground">
+    android:background="?android:attr/windowBackground"
+    tools:context=".MainActivity">
 
-    <LinearLayout
+    <androidx.core.widget.NestedScrollView
+        android:id="@+id/main_scroll"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:orientation="vertical"
-        android:padding="16dp"
-        android:weightSum="4">
+        android:fillViewport="true"
+        android:clipToPadding="false"
+        android:padding="16dp">
 
-        <!-- Блок 1: Шапка -->
-        <androidx.cardview.widget.CardView
-            android:id="@+id/header_card"
+        <LinearLayout
+            android:id="@+id/main_content"
             android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            app:cardCornerRadius="16dp"
-            app:cardElevation="4dp"
-            android:layout_marginBottom="8dp">
-            <RelativeLayout
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:padding="20dp"
-                android:background="@drawable/gradient_header">
-                <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:gravity="center_vertical"
-                    android:layout_centerVertical="true">
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="⚡"
-                        android:textSize="28sp"
-                        android:layout_marginBottom="4dp" />
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="GSwitch Moto"
-                        android:textSize="24sp"
-                        android:textStyle="bold"
-                        android:textColor="@android:color/white" />
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Быстрое управление режимом"
-                        android:textSize="14sp"
-                        android:textColor="#B3FFFFFF" />
-                </LinearLayout>
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
 
-                <!-- Переключатель темы -->
-                <LinearLayout
-                    android:layout_width="wrap_content"
+            <!-- Шапка -->
+            <androidx.cardview.widget.CardView
+                android:id="@+id/header_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="10dp"
+                app:cardCornerRadius="16dp"
+                app:cardElevation="4dp">
+
+                <RelativeLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_alignParentEnd="true"
-                    android:layout_alignParentTop="true"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical">
+                    android:minHeight="150dp"
+                    android:background="@drawable/gradient_header"
+                    android:padding="20dp">
+
+                    <LinearLayout
+                        android:id="@+id/header_text_container"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_centerVertical="true"
+                        android:layout_toStartOf="@+id/tv_theme_icon"
+                        android:layout_marginEnd="12dp"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/header_icon"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="4dp"
+                            android:text="⚡"
+                            android:textSize="28sp" />
+
+                        <TextView
+                            android:id="@+id/header_title"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="GSwitch Moto"
+                            android:textColor="@android:color/white"
+                            android:textSize="24sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/header_subtitle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Быстрое управление режимом"
+                            android:textColor="#B3FFFFFF"
+                            android:textSize="14sp" />
+
+                    </LinearLayout>
+
                     <TextView
                         android:id="@+id/tv_theme_icon"
                         android:layout_width="48dp"
                         android:layout_height="48dp"
-                        android:text="●"
-                        android:textSize="32sp"
-                        android:gravity="center"
+                        android:layout_alignParentTop="true"
+                        android:layout_alignParentEnd="true"
+                        android:background="@drawable/theme_icon_background"
                         android:clickable="true"
                         android:focusable="true"
+                        android:gravity="center"
+                        android:text="●"
                         android:textColor="@android:color/white"
-                        android:background="@drawable/theme_icon_background" />
-                </LinearLayout>
-            </RelativeLayout>
-        </androidx.cardview.widget.CardView>
+                        android:textSize="32sp" />
 
-        <!-- Блок 2: Статус Shizuku -->
-        <androidx.cardview.widget.CardView
-            android:id="@+id/status_card"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="0.5"
-            app:cardCornerRadius="12dp"
-            app:cardElevation="2dp"
-            android:layout_marginBottom="8dp">
+                </RelativeLayout>
+            </androidx.cardview.widget.CardView>
 
-            <LinearLayout
+            <!-- Статус -->
+            <androidx.cardview.widget.CardView
+                android:id="@+id/status_card"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:orientation="horizontal"
-                android:paddingStart="16dp"
-                android:paddingEnd="16dp"
-                android:gravity="center">
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="10dp"
+                app:cardCornerRadius="12dp"
+                app:cardElevation="2dp">
 
-                <!-- Индикатор статуса -->
-                <View
-                    android:id="@+id/status_indicator"
-                    android:layout_width="10dp"
-                    android:layout_height="10dp"
-                    android:background="@drawable/status_indicator"
-                    android:layout_marginEnd="12dp" />
-
-                <!-- Текст статуса (ограничен по ширине) -->
-                <TextView
-                    android:id="@+id/tv_status"
-                    android:layout_width="255dp"
-                    android:layout_height="20dp"
-                    android:layout_weight="1"
-                    android:maxWidth="200dp"
-                    android:text="Shizuku: ⏳ Проверка..."
-                    android:textColor="?android:attr/textColorPrimary"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
-
-                <!-- Кнопка запуска Shizuku -->
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btn_start_shizuku_wifi"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
-                    android:text="▶"
-                    android:textSize="16sp"
-                    android:textStyle="bold"
-                    android:padding="0dp"
-                    android:layout_marginStart="12dp"
-                    app:cornerRadius="8dp"
-                    app:backgroundTint="#2196F3"
-                    android:textColor="#FFFFFF"
-                    android:contentDescription="Запустить Shizuku" />
-
-            </LinearLayout>
-        </androidx.cardview.widget.CardView>
-
-        <!-- Блок 3: Кнопки -->
-        <androidx.cardview.widget.CardView
-            android:id="@+id/buttons_card"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            app:cardCornerRadius="12dp"
-            app:cardElevation="2dp"
-            android:layout_marginBottom="8dp">
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:orientation="vertical"
-                android:gravity="center"
-                android:padding="12dp">
-
-                <!-- Кнопка "Поехали" -->
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btn_start"
-                    android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1"
-                    android:text="ПОЕХАЛИ"
-                    android:textSize="18sp"
-                    android:textStyle="bold"
-                    app:cornerRadius="10dp"
-                    android:layout_marginBottom="8dp"
-                    app:backgroundTint="#4CAF50"
-                    android:textColor="#FFFFFF" />
-
-                <!-- Кнопка "Приехали" -->
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btn_stop"
-                    android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1"
-                    android:text="ПРИЕХАЛИ"
-                    android:textSize="18sp"
-                    android:textStyle="bold"
-                    app:cornerRadius="10dp"
-                    app:backgroundTint="#F44336"
-                    android:textColor="#FFFFFF" />
-
-            </LinearLayout>
-        </androidx.cardview.widget.CardView>
-
-        <!-- Блок 4: Настройки -->
-        <androidx.cardview.widget.CardView
-            android:id="@+id/settings_card"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1.5"
-            app:cardCornerRadius="12dp"
-            app:cardElevation="2dp"
-            android:layout_marginBottom="0dp">
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:orientation="vertical"
-                android:padding="16dp">
-
-                <!-- Заголовок -->
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="Настройки"
-                    android:textSize="16sp"
-                    android:textStyle="bold"
-                    android:textColor="?android:attr/textColorPrimary"
-                    android:layout_marginBottom="12dp" />
-
-                <!-- Wi-Fi переключатель -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="horizontal"
+                    android:minHeight="64dp"
                     android:gravity="center_vertical"
-                    android:paddingVertical="8dp">
+                    android:orientation="horizontal"
+                    android:paddingStart="16dp"
+                    android:paddingTop="12dp"
+                    android:paddingEnd="12dp"
+                    android:paddingBottom="12dp">
+
+                    <View
+                        android:id="@+id/status_indicator"
+                        android:layout_width="10dp"
+                        android:layout_height="10dp"
+                        android:layout_marginEnd="12dp"
+                        android:background="@drawable/status_indicator" />
+
                     <TextView
+                        android:id="@+id/tv_status"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Управлять Wi-Fi"
-                        android:textSize="15sp"
-                        android:textColor="?android:attr/textColorPrimary" />
-                    <com.google.android.material.switchmaterial.SwitchMaterial
-                        android:id="@+id/switch_wifi_control"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:checked="true" />
+                        android:ellipsize="end"
+                        android:maxLines="2"
+                        android:text="Shizuku: ⏳ Проверка..."
+                        android:textColor="?android:attr/textColorPrimary"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_start_shizuku_wifi"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:layout_marginStart="12dp"
+                        android:contentDescription="Запустить Shizuku"
+                        android:minWidth="44dp"
+                        android:minHeight="44dp"
+                        android:padding="0dp"
+                        android:text="▶"
+                        android:textColor="#FFFFFF"
+                        android:textSize="16sp"
+                        android:textStyle="bold"
+                        app:backgroundTint="#2196F3"
+                        app:cornerRadius="10dp" />
+
                 </LinearLayout>
+            </androidx.cardview.widget.CardView>
 
-                <!-- Разделитель -->
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:background="?android:attr/listDivider"
-                    android:layout_marginVertical="4dp" />
+            <!-- Кнопки -->
+            <androidx.cardview.widget.CardView
+                android:id="@+id/buttons_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="10dp"
+                app:cardCornerRadius="12dp"
+                app:cardElevation="2dp">
 
-                <!-- Bluetooth (только Spinner) -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:paddingVertical="8dp">
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="Bluetooth устройство"
-                        android:textSize="15sp"
-                        android:textColor="?android:attr/textColorPrimary" />
-                    <Spinner
-                        android:id="@+id/spinner_bluetooth_devices"
-                        android:layout_width="0dp"
-                        android:layout_height="36dp"
-                        android:layout_weight="1.2"
-                        android:background="@drawable/spinner_background"
-                        android:padding="4dp"
-                        android:textSize="14sp" />
-                </LinearLayout>
-
-                <!-- Разделитель -->
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:background="?android:attr/listDivider"
-                    android:layout_marginVertical="4dp" />
-
-                <!-- Запуск приложения -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:paddingVertical="8dp">
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Запуск приложения"
-                        android:textSize="15sp"
-                        android:textColor="?android:attr/textColorPrimary"
-                        android:layout_marginBottom="4dp" />
-                    <Spinner
-                        android:id="@+id/spinner_apps"
+                    android:padding="12dp">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_start"
                         android:layout_width="match_parent"
-                        android:layout_height="36dp"
-                        android:background="@drawable/spinner_background"
-                        android:padding="4dp"
-                        android:textSize="14sp" />
+                        android:layout_height="56dp"
+                        android:layout_marginBottom="10dp"
+                        android:text="ПОЕХАЛИ"
+                        android:textColor="#FFFFFF"
+                        android:textSize="18sp"
+                        android:textStyle="bold"
+                        app:backgroundTint="#4CAF50"
+                        app:cornerRadius="12dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_stop"
+                        android:layout_width="match_parent"
+                        android:layout_height="56dp"
+                        android:text="ПРИЕХАЛИ"
+                        android:textColor="#FFFFFF"
+                        android:textSize="18sp"
+                        android:textStyle="bold"
+                        app:backgroundTint="#F44336"
+                        app:cornerRadius="12dp" />
+
                 </LinearLayout>
+            </androidx.cardview.widget.CardView>
 
-            </LinearLayout>
-        </androidx.cardview.widget.CardView>
+            <!-- Настройки -->
+            <androidx.cardview.widget.CardView
+                android:id="@+id/settings_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:cardCornerRadius="12dp"
+                app:cardElevation="2dp">
 
-    </LinearLayout>
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="16dp">
 
-    <!-- Затемнение (Overlay) -->
+                    <TextView
+                        android:id="@+id/settings_title"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="12dp"
+                        android:text="Настройки"
+                        android:textColor="?android:attr/textColorPrimary"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+
+                    <!-- Wi-Fi -->
+                    <LinearLayout
+                        android:id="@+id/wifi_row"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:minHeight="52dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingTop="6dp"
+                        android:paddingBottom="6dp">
+
+                        <TextView
+                            android:id="@+id/wifi_label"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Управлять Wi-Fi"
+                            android:textColor="?android:attr/textColorPrimary"
+                            android:textSize="15sp" />
+
+                        <com.google.android.material.switchmaterial.SwitchMaterial
+                            android:id="@+id/switch_wifi_control"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:checked="true" />
+
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginTop="4dp"
+                        android:layout_marginBottom="4dp"
+                        android:background="?android:attr/listDivider" />
+
+                    <!-- Bluetooth -->
+                    <LinearLayout
+                        android:id="@+id/bluetooth_row"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:minHeight="64dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingTop="8dp"
+                        android:paddingBottom="8dp">
+
+                        <TextView
+                            android:id="@+id/bluetooth_label"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Bluetooth устройство"
+                            android:textColor="?android:attr/textColorPrimary"
+                            android:textSize="15sp" />
+
+                        <Spinner
+                            android:id="@+id/spinner_bluetooth_devices"
+                            android:layout_width="0dp"
+                            android:layout_height="44dp"
+                            android:layout_weight="1.25"
+                            android:background="@drawable/spinner_background"
+                            android:paddingStart="8dp"
+                            android:paddingEnd="8dp" />
+
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginTop="4dp"
+                        android:layout_marginBottom="4dp"
+                        android:background="?android:attr/listDivider" />
+
+                    <!-- Запуск приложения -->
+                    <LinearLayout
+                        android:id="@+id/app_row"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingTop="10dp"
+                        android:paddingBottom="4dp">
+
+                        <TextView
+                            android:id="@+id/app_label"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="6dp"
+                            android:text="Запуск приложения"
+                            android:textColor="?android:attr/textColorPrimary"
+                            android:textSize="15sp" />
+
+                        <Spinner
+                            android:id="@+id/spinner_apps"
+                            android:layout_width="match_parent"
+                            android:layout_height="44dp"
+                            android:background="@drawable/spinner_background"
+                            android:paddingStart="8dp"
+                            android:paddingEnd="8dp" />
+
+                    </LinearLayout>
+
+                </LinearLayout>
+            </androidx.cardview.widget.CardView>
+
+            <!-- Небольшой нижний отступ, чтобы последний блок не прилипал к навигационной панели -->
+            <Space
+                android:layout_width="match_parent"
+                android:layout_height="16dp" />
+
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
+
+    <!-- Overlay -->
     <FrameLayout
         android:id="@+id/overlay_container"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:visibility="gone"
         android:background="#CC000000"
         android:clickable="true"
-        android:focusable="true">
+        android:focusable="true"
+        android:visibility="gone">
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
-            android:orientation="vertical"
             android:gravity="center"
+            android:orientation="vertical"
             android:padding="24dp">
+
             <com.google.android.material.progressindicator.CircularProgressIndicator
                 android:id="@+id/progress_indicator"
                 android:layout_width="80dp"
                 android:layout_height="80dp"
                 android:indeterminate="true"
                 app:indicatorColor="?attr/colorPrimary"
-                app:trackColor="@android:color/transparent"
+                app:indicatorInset="0dp"
                 app:indicatorSize="80dp"
-                app:trackThickness="4dp"
-                app:indicatorInset="0dp" />
+                app:trackColor="@android:color/transparent"
+                app:trackThickness="4dp" />
+
             <TextView
                 android:id="@+id/overlay_title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:gravity="center"
                 android:text="Выполняется..."
-                android:textSize="20sp"
-                android:textStyle="bold"
                 android:textColor="@android:color/white"
-                android:layout_marginTop="24dp" />
+                android:textSize="20sp"
+                android:textStyle="bold" />
+
             <TextView
                 android:id="@+id/overlay_subtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center"
                 android:text="Пожалуйста, подождите"
-                android:textSize="14sp"
                 android:textColor="#B3FFFFFF"
-                android:layout_marginTop="8dp" />
+                android:textSize="14sp" />
+
         </LinearLayout>
     </FrameLayout>
 
