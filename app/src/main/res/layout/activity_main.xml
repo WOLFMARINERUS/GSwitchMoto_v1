@@ -141,6 +141,15 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_local_adb_setup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:text="Подключить встроенную отладку"
+            app:cornerRadius="18dp"
+            app:iconGravity="textStart" />
+
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
