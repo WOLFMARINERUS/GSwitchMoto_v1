@@ -13,3 +13,8 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+.android-user/
+.gradle-home/.kotlin-daemon/
+.gradle-home/
+.kotlin-daemon/
