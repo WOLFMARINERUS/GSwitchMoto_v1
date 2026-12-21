@@ -2,4 +2,20 @@
 <resources>
     <color name="white">#FFFFFFFF</color>
     <color name="black">#FF000000</color>
+    <color name="brand_ink">#071C22</color>
+    <color name="brand_header_end">#123840</color>
+    <color name="brand_on_ink">#F2FBF8</color>
+    <color name="brand_header_muted">#B2CCC9</color>
+    <color name="brand_primary">#00C9A7</color>
+    <color name="brand_primary_dark">#008C78</color>
+    <color name="brand_on_primary">#06231F</color>
+    <color name="brand_mint">#B7F36B</color>
+    <color name="brand_mint_dark">#80B747</color>
+    <color name="brand_warning">#FFB36B</color>
+    <color name="brand_surface">#F5F8F7</color>
+    <color name="brand_surface_variant">#E9F0EE</color>
+    <color name="brand_text">#102421</color>
+    <color name="brand_text_muted">#526561</color>
+    <color name="brand_outline">#7D918C</color>
+    <color name="brand_outline_variant">#D3DFDC</color>
 </resources>

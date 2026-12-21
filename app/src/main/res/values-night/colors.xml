@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_ink">#061518</color>
+    <color name="brand_header_end">#10373A</color>
+    <color name="brand_on_ink">#E9F8F4</color>
+    <color name="brand_header_muted">#A7C6C1</color>
+    <color name="brand_primary">#71E5CA</color>
+    <color name="brand_primary_dark">#00A98A</color>
+    <color name="brand_on_primary">#05231D</color>
+    <color name="brand_mint">#B7F36B</color>
+    <color name="brand_mint_dark">#80B747</color>
+    <color name="brand_warning">#FFB36B</color>
+    <color name="brand_surface">#0D1718</color>
+    <color name="brand_surface_variant">#172526</color>
+    <color name="brand_text">#E6F2EF</color>
+    <color name="brand_text_muted">#A4B8B3</color>
+    <color name="brand_outline">#718580</color>
+    <color name="brand_outline_variant">#2B3D3C</color>
+</resources>

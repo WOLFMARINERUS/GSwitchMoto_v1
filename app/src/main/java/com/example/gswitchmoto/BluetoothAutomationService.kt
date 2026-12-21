@@ -65,6 +65,13 @@ class BluetoothAutomationService : Service() {
         return NotificationCompat.Builder(this, "gswitch_auto").setSmallIcon(android.R.drawable.stat_sys_data_bluetooth).setContentTitle("GSwitch Moto").setContentText(text).setOngoing(ongoing).setAutoCancel(!ongoing).apply { if (!ongoing) setTimeoutAfter(7000) }.build()
     }
     private fun finish(text: String) {
+        if (text.startsWith("Режим поездки запущен:")) {
+            val rideIntent = Intent(this, RideSessionNotificationService::class.java)
+                .putExtra(RideSessionNotificationService.EXTRA_TEXT, "Запущено по Bluetooth · нажми, чтобы остановить")
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) startForegroundService(rideIntent) else startService(rideIntent)
+        } else if (text.startsWith("Режим поездки остановлен:")) {
+            stopService(Intent(this, RideSessionNotificationService::class.java))
+        }
         getSystemService(NotificationManager::class.java).notify(82, notification(text, false))
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()

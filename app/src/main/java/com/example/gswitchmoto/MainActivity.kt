@@ -9,15 +9,19 @@ import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.net.Uri
+import android.os.Build
 import android.view.View
 import android.os.Bundle
 import android.os.IBinder
+import android.provider.Settings
 import android.util.Log
 import android.widget.Button
 import android.widget.ArrayAdapter
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import com.google.android.material.switchmaterial.SwitchMaterial
@@ -31,6 +35,9 @@ class MainActivity : AppCompatActivity() {
     private val worker = Executors.newSingleThreadExecutor()
     private var actions: IPrivilegedActions? = null
     private var pendingMode: Boolean? = null
+    private var serviceBinding = false
+    private var runtimePermissionRequestInFlight = false
+    private var shizukuPermissionRequestInFlight = false
 
     private val serviceArgs by lazy {
         Shizuku.UserServiceArgs(ComponentName(packageName, PrivilegedUserService::class.java.name))
@@ -42,17 +49,18 @@ class MainActivity : AppCompatActivity() {
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            serviceBinding = false
             Log.i(TAG, "Shizuku UserService connected; binder=$binder")
             actions = IPrivilegedActions.Stub.asInterface(binder)
             val requestedMode = pendingMode
             pendingMode = null
             setupBluetoothPicker()
             setupHotspotClients()
-        setupHotspotClients()
             if (requestedMode != null) runMode(requestedMode)
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
+            serviceBinding = false
             Log.w(TAG, "Shizuku UserService disconnected")
             actions = null
             updateStatus("Shizuku отключён")
@@ -61,11 +69,24 @@ class MainActivity : AppCompatActivity() {
 
     private val permissionListener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
         if (requestCode != SHIZUKU_REQUEST) return@OnRequestPermissionResultListener
+        shizukuPermissionRequestInFlight = false
         if (grantResult == PackageManager.PERMISSION_GRANTED) {
             bindPrivilegedService()
         } else {
             pendingMode = null
-            updateStatus("Без разрешения Shizuku автозапуск точки доступа и геолокации недоступен")
+            updateStatus("Доступ Shizuku не выдан. Нажми «ПОЕХАЛИ», чтобы запросить его снова.")
+        }
+    }
+
+    private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
+        runOnUiThread { handleShizukuBinderReceived() }
+    }
+
+    private val binderDeadListener = Shizuku.OnBinderDeadListener {
+        runOnUiThread {
+            actions = null
+            serviceBinding = false
+            updateStatus("Связь с Shizuku потеряна. Открой Shizuku и повтори запуск.")
         }
     }
 
@@ -102,8 +123,23 @@ class MainActivity : AppCompatActivity() {
         start.setOnClickListener { requestMode(true) }
         stop.setOnClickListener { requestMode(false) }
         Shizuku.addRequestPermissionResultListener(permissionListener)
-        try { if (Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) bindPrivilegedService() } catch (_: Exception) { }
+        Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
+        Shizuku.addBinderDeadListener(binderDeadListener)
         updateStatus("Готово к поездке\nНажми «ПОЕХАЛИ»: включатся геолокация, точка доступа и трансляция координат.\nНажми «ПРИЕХАЛИ»: всё остановится.")
+        requestRequiredRuntimePermissions()
+        handleNotificationStopIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleNotificationStopIntent(intent)
+    }
+
+    private fun handleNotificationStopIntent(intent: Intent?) {
+        if (intent?.action != ACTION_STOP_FROM_NOTIFICATION) return
+        intent.action = null
+        requestMode(false)
     }
 
     private fun startClientMonitor() {
@@ -140,8 +176,6 @@ class MainActivity : AppCompatActivity() {
                 adapter?.bondedDevices?.forEach { device -> cached.add("${device.name ?: "Bluetooth"}|${device.address}") }
                 prefs.edit().putStringSet("devices", cached).apply()
             } catch (_: SecurityException) { }
-        } else if (android.os.Build.VERSION.SDK_INT >= 31) {
-            requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 412)
         }
         try { actions?.getBondedBluetoothDevices()?.forEach { cached.add(it) } } catch (_: Exception) { }
         prefs.edit().putStringSet("devices", cached).apply()
@@ -163,32 +197,157 @@ class MainActivity : AppCompatActivity() {
     }
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 412) setupBluetoothPicker()
+        if (requestCode != RUNTIME_PERMISSION_REQUEST) return
+        runtimePermissionRequestInFlight = false
+        setupBluetoothPicker()
+        if (missingRuntimePermissions().isEmpty()) {
+            val requestedMode = pendingMode
+            if (requestedMode != null) {
+                pendingMode = null
+                requestMode(requestedMode)
+            } else if (Shizuku.pingBinder()) {
+                handleShizukuBinderReceived()
+            }
+        } else {
+            updateStatus("Для автоматизации нужны разрешения Bluetooth, геолокации и уведомлений. Нажми «ПОЕХАЛИ», чтобы продолжить настройку.")
+        }
     }
 
     override fun onResume() {
         super.onResume()
-        if (::status.isInitialized) setupBluetoothPicker()
+        if (::status.isInitialized) {
+            setupBluetoothPicker()
+            try {
+                if (Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED && actions == null) {
+                    bindPrivilegedService()
+                }
+            } catch (_: Exception) { }
+        }
+    }
+
+    private fun missingRuntimePermissions(): Array<String> {
+        val required = mutableListOf<String>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            required += Manifest.permission.ACCESS_FINE_LOCATION
+            required += Manifest.permission.ACCESS_COARSE_LOCATION
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) required += Manifest.permission.BLUETOOTH_CONNECT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) required += Manifest.permission.POST_NOTIFICATIONS
+        return required.distinct().filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }.toTypedArray()
+    }
+
+    private fun requestRequiredRuntimePermissions(): Boolean {
+        val missing = missingRuntimePermissions()
+        if (missing.isEmpty()) return true
+        if (runtimePermissionRequestInFlight) return false
+
+        val permissionPrefs = getSharedPreferences("permission_state", MODE_PRIVATE)
+        if (permissionPrefs.getBoolean("runtime_requested", false)) {
+            val canRequestAgain = missing.any { shouldShowRequestPermissionRationale(it) }
+            AlertDialog.Builder(this)
+                .setTitle("Нужны разрешения Android")
+                .setMessage("GSwitch Moto использует Bluetooth для автозапуска, геолокацию для режима поездки и уведомления для фоновой работы. Разреши доступ, чтобы включение и остановка работали полностью.")
+                .setPositiveButton(if (canRequestAgain) "Запросить разрешения" else "Открыть настройки") { _, _ ->
+                    if (canRequestAgain) {
+                        runtimePermissionRequestInFlight = true
+                        requestPermissions(missing, RUNTIME_PERMISSION_REQUEST)
+                    } else {
+                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                    }
+                }
+                .setNegativeButton("Позже", null)
+                .show()
+            updateStatus("Не все разрешения Android выданы. Нажми «ПОЕХАЛИ» для настройки.")
+            return false
+        }
+
+        permissionPrefs.edit().putBoolean("runtime_requested", true).apply()
+        runtimePermissionRequestInFlight = true
+        updateStatus("Запрашиваю необходимые разрешения Android…")
+        requestPermissions(missing, RUNTIME_PERMISSION_REQUEST)
+        return false
+    }
+
+    private fun handleShizukuBinderReceived() {
+        if (!::status.isInitialized) return
+        if (missingRuntimePermissions().isNotEmpty()) {
+            updateStatus("Служба Shizuku найдена. Сначала разреши Bluetooth, геолокацию и уведомления.")
+            return
+        }
+        try {
+            if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
+                shizukuPermissionRequestInFlight = false
+                updateStatus("Shizuku подключён. Доступ приложению выдан.")
+                bindPrivilegedService()
+            } else {
+                requestShizukuPermission()
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Could not check Shizuku permission", e)
+            updateStatus("Shizuku найден, но не удалось проверить доступ. Нажми «ПОЕХАЛИ» и повтори запрос.")
+        }
+    }
+
+    private fun requestShizukuPermission() {
+        if (shizukuPermissionRequestInFlight) return
+        if (!Shizuku.pingBinder()) {
+            openShizukuManager()
+            return
+        }
+        if (Shizuku.shouldShowRequestPermissionRationale()) {
+            AlertDialog.Builder(this)
+                .setTitle("Разреши доступ Shizuku")
+                .setMessage("GSwitch Moto нужен доступ Shizuku, чтобы включать и выключать точку доступа и геолокацию. Разрешение выдаётся в диалоге Shizuku.")
+                .setPositiveButton("Запросить доступ") { _, _ -> sendShizukuPermissionRequest() }
+                .setNegativeButton("Позже", null)
+                .show()
+        } else {
+            sendShizukuPermissionRequest()
+        }
+    }
+
+    private fun sendShizukuPermissionRequest() {
+        if (shizukuPermissionRequestInFlight) return
+        shizukuPermissionRequestInFlight = true
+        updateStatus("Запрашиваю доступ GSwitch Moto в Shizuku… Подтверди его в окне Shizuku.")
+        try {
+            Shizuku.requestPermission(SHIZUKU_REQUEST)
+        } catch (e: Exception) {
+            shizukuPermissionRequestInFlight = false
+            Log.e(TAG, "Could not request Shizuku permission", e)
+            updateStatus("Не удалось запросить доступ Shizuku. Открой Shizuku и проверь его службу.")
+        }
+    }
+
+    private fun openShizukuManager() {
+        val launchIntent = packageManager.getLaunchIntentForPackage(SHIZUKU_MANAGER_PACKAGE)
+        if (launchIntent != null) {
+            updateStatus("Открываю Shizuku. Запусти его службу, вернись сюда и нажми «ПОЕХАЛИ» ещё раз.")
+            startActivity(launchIntent)
+        } else {
+            updateStatus("Shizuku не подключён. Открой Shizuku, запусти службу, затем вернись и нажми «ПОЕХАЛИ».")
+        }
     }
 
     private fun requestMode(enable: Boolean) {
         try {
+            pendingMode = enable
+            if (!requestRequiredRuntimePermissions()) return
             if (!Shizuku.pingBinder()) {
-                updateStatus("Запусти Shizuku и повтори")
+                pendingMode = null
+                openShizukuManager()
                 return
             }
             if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-                pendingMode = enable
-                Shizuku.requestPermission(SHIZUKU_REQUEST)
-                updateStatus("Ожидаю разрешение Shizuku…")
+                requestShizukuPermission()
                 return
             }
             if (actions == null) {
-                pendingMode = enable
                 bindPrivilegedService()
                 updateStatus("Подключаю системный сервис…")
                 return
             }
+            pendingMode = null
             runMode(enable)
         } catch (e: Exception) {
             Log.e(TAG, "Could not request mode", e)
@@ -197,9 +356,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun bindPrivilegedService() {
+        if (serviceBinding || actions != null) return
         try {
+            serviceBinding = true
             Shizuku.bindUserService(serviceArgs, serviceConnection)
         } catch (e: Exception) {
+            serviceBinding = false
             pendingMode = null
             Log.e(TAG, "Could not bind privileged service", e)
             updateStatus("Не удалось подключить привилегированный сервис Shizuku")
@@ -250,6 +412,13 @@ class MainActivity : AppCompatActivity() {
                     if (enable) "Геолокация включена." else "Геолокация выключена."
                 } else "Не удалось переключить геолокацию."
                 updateStatus("${if (enable) "Режим поездки запущен." else "Режим поездки остановлен."}\n$readableHotspot\n$locationText$appStatus$wifiMessage")
+                if (enable && (hotspotResult == "Hotspot started" || locationOk || coordinateApp)) {
+                    val notificationIntent = Intent(this@MainActivity, RideSessionNotificationService::class.java)
+                        .putExtra(RideSessionNotificationService.EXTRA_TEXT, "Точка доступа и геолокация активны · нажми, чтобы остановить")
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(notificationIntent) else startService(notificationIntent)
+                } else if (!enable) {
+                    stopService(Intent(this@MainActivity, RideSessionNotificationService::class.java))
+                }
                 Toast.makeText(this, if (enable) "Режим поездки запущен" else "Режим поездки остановлен", Toast.LENGTH_SHORT).show()
                 moveTaskToBack(true)
             }
@@ -270,6 +439,8 @@ private fun updateStatus(message: String) {
 
     override fun onDestroy() {
         Shizuku.removeRequestPermissionResultListener(permissionListener)
+        Shizuku.removeBinderReceivedListener(binderReceivedListener)
+        Shizuku.removeBinderDeadListener(binderDeadListener)
         try { Shizuku.unbindUserService(serviceArgs, serviceConnection, false) } catch (_: Exception) {}
         worker.shutdownNow()
         super.onDestroy()
@@ -278,5 +449,8 @@ private fun updateStatus(message: String) {
     companion object {
         private const val TAG = "GSwitchMoto"
         private const val SHIZUKU_REQUEST = 123
+        private const val RUNTIME_PERMISSION_REQUEST = 413
+        private const val SHIZUKU_MANAGER_PACKAGE = "moe.shizuku.privileged.api"
+        const val ACTION_STOP_FROM_NOTIFICATION = "com.example.gswitchmoto.action.STOP_FROM_NOTIFICATION"
     }
 }

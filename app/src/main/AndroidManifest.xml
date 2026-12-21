@@ -18,7 +18,7 @@
         android:theme="@style/Theme.GSwitchMoto">
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
-            android:authorities="com.example.gswitchmoto.codex.shizuku"
+            android:authorities="${applicationId}.shizuku"
             android:enabled="true"
             android:exported="true"
             android:multiprocess="false"
@@ -40,5 +40,6 @@
         </receiver>
         <service android:name=".BluetoothAutomationService" android:exported="false" android:foregroundServiceType="connectedDevice" />
         <service android:name=".HotspotClientMonitorService" android:exported="false" android:foregroundServiceType="connectedDevice" />
+        <service android:name=".RideSessionNotificationService" android:exported="false" android:foregroundServiceType="connectedDevice" />
     </application>
 </manifest>
